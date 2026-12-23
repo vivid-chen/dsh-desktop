@@ -1,0 +1,11 @@
+{
+  "name": "@cssrc/dsh-desktop-intranet-market",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "index.mjs",
+  "exports": {
+    ".": "./index.mjs"
+  },
+  "description": "Intranet Format-1 plugin market client for DSH desktop (feat-064)"
+}
