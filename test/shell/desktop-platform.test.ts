@@ -16,7 +16,8 @@ describe('Desktop platform adaptation', () => {
     // Unsupported remote protocols do not turn into a Desktop startup prohibition.
     expect(adapter.officialAccount).toBe(false)
     expect(adapter.officialDiagnostics).toBe(false)
-    expect(supportsAutoUpdates(true, adapter.platform)).toBe(false)
+    // D-064-14=A：Linux 打开更新检查（downloaded 仅提示 deb 路径，不做应用内安装）
+    expect(supportsAutoUpdates(true, adapter.platform)).toBe(true)
   })
 
   it('retains macOS and Windows native launch strategies', () => {

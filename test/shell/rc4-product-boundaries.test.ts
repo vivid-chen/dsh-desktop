@@ -105,7 +105,7 @@ describe('optional-capability product boundaries', () => {
     const packageJson = JSON.parse(await readFile(join(root, 'package.json'), 'utf8')) as {
       build: { publish: { url: string }[]; asarUnpack: string[]; mac: { extendInfo: Record<string, string> } }
     }
-    expect(packageJson.build.publish.map(item => item.url)).toEqual(['https://dshdesktop.com/updates/latest/'])
+    expect(packageJson.build.publish.map(item => item.url)).toEqual(['https://192.168.6.233:8443/ai/client/linux/latest/'])
     expect(packageJson.build.asarUnpack).not.toContain('node_modules/@deepseek-ai/dsh-experimental-cua-macos/native/**/*')
     expect(packageJson.build.mac.extendInfo.NSScreenCaptureUsageDescription).toMatch(/Computer Use/)
     const sources = await Promise.all([

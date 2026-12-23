@@ -8,7 +8,7 @@ const { afterPack: verifyOfficeRuntime } = require('../verify/verify-office-runt
 const { verifyAsarUnpack } = require('../verify/verify-asar-unpack.cjs')
 const { verifyPackagedHarness } = require('../verify/verify-packaged-harness.cjs')
 
-const DEFAULT_UPDATE_FEED = 'https://dshdesktop.com/updates/latest/'
+const DEFAULT_UPDATE_FEED = 'https://192.168.6.233:8443/ai/client/linux/latest/'
 
 /** Directory builds never get electron-builder's app-update.yml: on macOS it is written only for zip/dmg. */
 function writeAppUpdateConfig(context, resourcesDir) {

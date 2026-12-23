@@ -241,7 +241,23 @@ function render(): void {
     else row.appendChild(actions)
   }
 
-  if (status.phase === 'downloaded') {
+  if (status.phase === 'downloaded' && process.platform === 'linux') {
+    const actions = element('div', 'actions')
+    const prefix = locale === 'zh' ? '请手工安装：' : 'Install manually: '
+    const pathEl = element('span', 'path')
+    pathEl.textContent = prefix
+    actions.appendChild(pathEl)
+    void ipcRenderer.invoke('updates:downloaded-path').then((filePath: unknown) => {
+      if (typeof filePath === 'string' && filePath) pathEl.textContent = prefix + filePath
+    }).catch(() => {})
+    const openFolder = button(locale === 'zh' ? '打开所在文件夹' : 'Open folder', 'primary')
+    openFolder.addEventListener('click', () => {
+      void ipcRenderer.invoke('updates:open-folder').catch(() => {})
+    })
+    actions.appendChild(openFolder)
+    if (!centered) body.appendChild(actions)
+    else row.appendChild(actions)
+  } else if (status.phase === 'downloaded') {
     const actions = element('div', 'actions')
     const install = button(
       t(installing ? 'restarting' : 'install'),

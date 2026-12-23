@@ -24,7 +24,7 @@ const PLATFORMS: Readonly<Record<string, DesktopPlatformAdapter>> = {
   linux: {
     platform: 'linux', clientPlatform: 'linux', caption: 'overlay',
     nodeExecutable: 'self', loginEnvironment: 'posix-shell',
-    officialAccount: false, officialUpdates: false, officialDiagnostics: false
+    officialAccount: false, officialUpdates: true, officialDiagnostics: false
   }
 }
 

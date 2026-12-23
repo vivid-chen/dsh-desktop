@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { ApplicationRollback, type ApplicationRollbackStatus } from './application-rollback'
 import { checkDesktopUpdate } from '../desktop-service'
 import { isPrereleaseVersion, isVersion } from '../desktop-service/service'
-import { app, BrowserWindow, ipcMain, net, powerMonitor } from 'electron'
+import { app, BrowserWindow, ipcMain, net, powerMonitor, shell } from 'electron'
 import { readPackageUpdateConfig } from './package-update-config'
 import { stableFeedUrl, type DesktopUpdateConfig } from './update-config'
 import electronUpdater from 'electron-updater'
@@ -48,6 +48,7 @@ function fetchDesktopReleases(): Promise<AvailableRelease[]> {
 }
 
 let status = initialUpdateStatus(app.getVersion())
+let downloadedFilePath: string | undefined
 let prepareToInstall: (() => Promise<void>) | undefined
 let installFailed: (() => Promise<void>) | undefined
 let canCheckAutomatically: (() => boolean) | undefined
@@ -143,6 +144,11 @@ export function registerUpdateHandlers(options: { locale?: () => DesktopLocale }
   ipcMain.handle('updates:status', () => getUpdateStatus())
   ipcMain.handle('updates:check', () => checkForUpdates(true))
   ipcMain.handle('updates:install', () => installDownloadedUpdate())
+  ipcMain.handle('updates:downloaded-path', () =>
+    process.platform === 'linux' && status.phase === 'downloaded' ? downloadedFilePath : undefined)
+  ipcMain.handle('updates:open-folder', () => {
+    if (process.platform === 'linux' && downloadedFilePath) shell.showItemInFolder(downloadedFilePath)
+  })
   ipcMain.handle('updates:skip', (_event, version: unknown) => skipUpdate(version))
   ipcMain.handle('updates:download', () => downloadAvailableUpdate())
   ipcMain.handle('updates:list-versions', () => fetchDesktopReleases())
@@ -244,6 +250,7 @@ export async function checkForUpdates(manual = false, source: UpdateStatus['sour
   manualCheckRequested = manual
   lastCheckedAt = Date.now()
   selectedUpdateVersion = undefined
+  downloadedFilePath = undefined
   checkPromise = (async () => {
     try {
       const config = readPackageUpdateConfig(app.getAppPath())
@@ -395,6 +402,8 @@ export async function installDownloadedUpdate(): Promise<void> {
 }
 
 async function installDownloadedUpdateOwned(owner?: symbol): Promise<boolean> {
+  // D-064-14=A：Linux 仅下载并提示 deb 路径，安装由运维手工 dpkg -i，不走 quitAndInstall。
+  if (process.platform === 'linux') return false
   if (rollbackOwnsUpdater && owner !== ROLLBACK_OWNER) return false
   if (status.phase !== 'downloaded' || installing) return false
   const version = status.availableVersion
@@ -485,6 +494,7 @@ function configureUpdater(): void {
     transition({ type: 'not-available' })
   })
   autoUpdater.on('update-downloaded', (info) => {
+    downloadedFilePath = info.downloadedFile
     if (info.version !== selectedUpdateVersion) {
       transition({ type: 'error', message: 'Update archive does not match the selected version' })
       return
