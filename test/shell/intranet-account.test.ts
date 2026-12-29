@@ -159,3 +159,24 @@ it('executes a scoped query under the original credential and rechecks revocatio
   account?.clear()
   expect(client.signal.aborted).toBe(true)
 })
+
+it('opens the reader only from a current signed-in menu and retires stale menu actions', async () => {
+  const openKnowledge = vi.fn(async () => {})
+  const account = createIntranetAccount('linux', false, { ...setup().host, openKnowledge })
+  if (!account) throw new Error('account unavailable')
+  const action = () => {
+    const menu = account.menu('en').submenu
+    return Array.isArray(menu) ? menu.find(item => item.label === 'Knowledge spaces…')?.click : undefined
+  }
+  expect(action()).toBeUndefined()
+  await account.login('device', 'en')
+  const click = action()
+  if (!click) throw new Error('missing menu item')
+  Reflect.apply(click, undefined, [])
+  expect(openKnowledge).toHaveBeenCalledWith(expect.objectContaining({ signal: account.knowledge()?.signal }), 'en')
+  await account.login('device', 'en')
+  Reflect.apply(click, undefined, [])
+  expect(openKnowledge).toHaveBeenCalledTimes(1)
+  account.clear()
+  expect(action()).toBeUndefined()
+})

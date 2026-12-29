@@ -488,6 +488,10 @@
         "to": "application-rollback.html"
       },
       {
+        "from": "build/knowledge.html",
+        "to": "knowledge.html"
+      },
+      {
         "from": "build/web-import.html",
         "to": "web-import.html"
       },

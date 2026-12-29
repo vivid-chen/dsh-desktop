@@ -4,13 +4,14 @@ import { startRelay } from './intranet-relay'
 import type { MenuItemConstructorOptions, MessageBoxOptions } from 'electron'
 import type { intranetStorage } from './intranet-storage'
 import { presentCatalog, queryModels } from './intranet-models'
-import { createKnowledgeClient } from './intranet-knowledge'
+import { createKnowledgeClient, type KnowledgeClient } from './intranet-knowledge'
 import { requestKnowledge } from './intranet-mcp'
 import { desktopLocale } from '../../shared/desktop-locale'
 import { loopbackAuth, deviceAuth, createAuthenticatedMarket } from '../../../packages/dsh-desktop-intranet-auth/index.mjs'
 
 const messages = {
   zh: {
+    knowledge: '知识空间…', readerFailed: '知识空间无法打开，请稍后重试。',
     models: '查看企业模型…', title: '企业账号', idle: '未登录', active: '已登录', pending: '等待授权',
     browser: '在浏览器登录…', device: '使用设备码登录…', cancel: '取消登录', hide: '后台等待',
     switch: '切换账号…', logout: '退出本机账号', done: '已登录。连续 30 天未使用企业账号时需重新登录。',
@@ -20,6 +21,7 @@ const messages = {
     enter: '请在打开的授权页输入此设备码，核对账号后确认。', ok: '知道了'
   },
   en: {
+    knowledge: 'Knowledge spaces…', readerFailed: 'Cannot open knowledge spaces. Please try again.',
     models: 'View enterprise models…', title: 'Enterprise account', idle: 'Signed out', active: 'Signed in', pending: 'Waiting for approval',
     browser: 'Sign in with browser…', device: 'Sign in with device code…', cancel: 'Cancel sign-in', hide: 'Wait in background',
     switch: 'Switch account…', logout: 'Sign out locally', done: 'Signed in. Sign in again after 30 days of inactivity.',
@@ -31,6 +33,7 @@ const messages = {
 }
 
 interface Host {
+  openKnowledge?(client: KnowledgeClient, locale: string): Promise<unknown>
   open(url: string): Promise<void>
   show(options: MessageBoxOptions): Promise<{ response: number }>
   fetchImpl?: typeof fetch
@@ -255,6 +258,16 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
         ]
     const owner = current
     if (key && owner) {
+      const open = host.openKnowledge
+      if (open) submenu.unshift({ label: text.knowledge, click: () => {
+        if (current !== owner) return
+        const client = knowledge()
+        if (!client) return
+        void open(client, locale).catch(() => {
+          if (!client.signal.aborted) void host.show({ message: text.readerFailed, signal: client.signal })
+            .catch(() => { /* The parent may already be closing. */ })
+        })
+      } })
       submenu.unshift({ label: text.models, enabled: !directory, click: () => { void viewModels(locale, owner) } })
       submenu.push({ label: text.logout, click: clear })
     }

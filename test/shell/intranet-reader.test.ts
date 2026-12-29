@@ -1,0 +1,86 @@
+import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { expect, it, vi } from 'vitest'
+import { createReader, ownsReader } from '../../src/main/enterprise/intranet-reader'
+import type { KnowledgeClient, KnowledgeResult } from '../../src/main/enterprise/intranet-knowledge'
+
+const hit = { spaceId: '2', documentId: '3', versionId: '4', ordinal: 0, title: '测试', heading: '',
+  text: 'a'.repeat(240), page: 1, lineStart: 2, lineEnd: 3 }
+function setup() {
+  const session = new AbortController()
+  const client: KnowledgeClient = { signal: session.signal, listSpaces: vi.fn(),
+    search: vi.fn(async () => ({ degraded: true, hits: [hit] })), readSection: vi.fn(async () => hit) }
+  return { client, session, reader: createReader(client) }
+}
+
+it('only permits the exact owned top-level frame and URL', () => {
+  const url = 'dsh-desktop://desktop/knowledge.html?locale=zh'
+  const frame = { url }
+  const owner = { mainFrame: frame, getURL: () => url }
+  expect(ownsReader(owner, { sender: owner, senderFrame: frame }, url)).toBe(true)
+  expect(ownsReader(owner, { sender: { ...owner }, senderFrame: frame }, url)).toBe(false)
+  expect(ownsReader(owner, { sender: owner, senderFrame: { url } }, url)).toBe(false)
+  expect(ownsReader(owner, { sender: owner, senderFrame: null }, url)).toBe(false)
+  frame.url += '#other'
+  expect(ownsReader(owner, { sender: owner, senderFrame: frame }, url)).toBe(false)
+})
+
+it('never accepts arbitrary origin keys and re-reads only the current result', async () => {
+  const { reader, client } = setup()
+  for (const args of [['search', 'q', []], ['search', ' ', ['2']], ['listSpaces', -1], ['other'],
+    ['readSection', 1, 0], ['readSection', '2', '4', 0]]) await expect(reader.invoke(...args)).rejects.toThrow()
+  expect(client.search).not.toHaveBeenCalled()
+  expect(client.readSection).not.toHaveBeenCalled()
+  const result = await reader.invoke('search', 'q', ['2'])
+  expect(result).toMatchObject({ degraded: true, hits: [{ preview: 'a'.repeat(180) }] })
+  expect(JSON.stringify(result)).not.toMatch(/versionId|ordinal|documentId/)
+  if (!result || !('revision' in result)) throw new Error('missing revision')
+  const args = ['readSection', result.revision, 0]
+  expect(await reader.invoke(...args)).toMatchObject({ text: hit.text, page: 1, lineStart: 2 })
+  expect(client.readSection).toHaveBeenCalledWith('2', '4', 0, expect.any(AbortSignal))
+  vi.mocked(client.readSection).mockRejectedValueOnce(new Error('access revoked'))
+  await expect(reader.invoke(...args)).rejects.toThrow()
+  await expect(reader.invoke(...args)).rejects.toThrow()
+  expect(client.readSection).toHaveBeenCalledTimes(2)
+})
+
+it.each(['scope', 'close', 'sign-out'])('drops ignored cancellation after %s', async event => {
+  const { reader, client, session } = setup()
+  let release: (result: KnowledgeResult) => void = () => { throw new Error('not called') }
+  vi.mocked(client.search).mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+  const task = reader.invoke('search', 'q', ['2'])
+  if (event === 'close') reader.close()
+  else if (event === 'scope') await reader.invoke('reset')
+  else session.abort()
+  expect(vi.mocked(client.search).mock.calls[0]?.[3]?.aborted).toBe(true)
+  release({ degraded: false, hits: [hit] })
+  await expect(task).rejects.toThrow()
+})
+
+it('invalidates an in-flight section and its citation index when a new query replaces it', async () => {
+  const { client, reader } = setup()
+  const previous = await reader.invoke('search', 'old', ['2'])
+  if (!previous || !('revision' in previous)) throw new Error('missing result')
+  let finish: () => void = () => { throw new Error('not started') }
+  vi.mocked(client.readSection).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(hit) }))
+  const late = reader.invoke('readSection', previous.revision, 0)
+  const next = await reader.invoke('search', 'new', ['2'])
+  finish()
+  await expect(late).rejects.toThrow()
+  if (!next || !('revision' in next)) throw new Error('missing result')
+  expect(await reader.invoke('readSection', next.revision, 0)).toMatchObject({ text: hit.text })
+  await expect(reader.invoke('readSection', previous.revision, 0)).rejects.toThrow()
+  expect(client.readSection).toHaveBeenCalledTimes(2)
+})
+
+it('ships a dedicated sandbox preload and a self-contained read-only resource', () => {
+  const source = (path: string) => readFileSync(path, 'utf8')
+  expect(JSON.parse(source('package.json')).build.extraResources).toContainEqual({ from: 'build/knowledge.html', to: 'knowledge.html' })
+  expect(source('electron.vite.config.ts')).toContain("knowledge: resolve('src/preload/knowledge.ts')")
+  const html = source('build/knowledge.html').replaceAll('\r\n', '\n')
+  expect(html).not.toMatch(/innerHTML|localStorage|sessionStorage|\bfetch\(/)
+  const script = html.split('<script>')[1]?.split('</script>')[0]
+  if (!script) throw new Error('missing reader script')
+  expect(html).toContain("script-src 'sha256-" + createHash('sha256').update(script).digest('base64') + "'")
+  expect(source('src/main/shell/knowledge-window.ts')).toContain('sandbox: true')
+})

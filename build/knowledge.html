@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'sha256-75qMQ7+bBMCzWibGDfHfBoP7Cqpny5M7RqdgSEIhoJg='">
+<title>DSH Desktop</title>
+<style>
+:root { color-scheme:light dark; --paper:#fff; --side:#f6f7f9; --ink:#20232c; --soft:#60697a; --line:#e1e5ec; --accent:#315dc6; --tint:#e6eeff; --alert:#9b5219 }
+@media(prefers-color-scheme:dark){:root{--paper:#191b20;--side:#20232b;--ink:#f3f5fa;--soft:#afb8cb;--line:#373c48;--accent:#a6c4ff;--tint:#293956;--alert:#f6ba80}}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;grid-template-columns:clamp(225px,27vw,310px) 1fr;background:var(--paper);color:var(--ink);font:14px/1.55 "Noto Sans CJK SC","Microsoft YaHei UI","Segoe UI",sans-serif}
+aside,main{display:flex;flex-direction:column;min-width:0;min-height:0;padding:24px 26px}
+aside{background:var(--side);border-right:1px solid var(--line);padding:24px 16px 15px}
+header,footer,form,.row,label{display:flex;align-items:center;gap:10px}
+header,footer,.row{justify-content:space-between}
+h1,h2,p{margin:0;overflow-wrap:anywhere}h1{font-size:18px;font-weight:650}h2{font-size:17px}
+button,input{font:inherit;color:inherit}button{border:0;border-radius:7px;padding:6px 10px;background:none;cursor:pointer}
+button:hover:enabled,label:hover{background:var(--tint)}button:disabled{cursor:default;opacity:.55}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#refresh,#clear,#close{color:var(--accent);padding:5px}
+#scope,#notice,footer,small{color:var(--soft);font-size:13px}#scope{margin:12px 0 8px}
+#spaces,#results{overflow:auto;flex:1;overscroll-behavior:contain;padding:3px}
+label{padding:9px 7px;cursor:pointer;border-radius:7px;overflow-wrap:anywhere}label:has(:checked){background:var(--tint);color:var(--accent)}
+input[type=checkbox]{width:16px;height:16px;margin:0;flex:none;accent-color:var(--accent)}
+footer{border-top:1px solid var(--line);padding-top:10px}footer button{font:20px/1.1 sans-serif}
+form{padding:5px 5px 5px 15px;border:1px solid var(--line);border-radius:11px}
+form:focus-within{border-color:var(--accent)}#query{flex:1;min-width:0;outline:none;background:none;border:0}
+svg{width:18px;height:18px;stroke:var(--soft);stroke-width:1.7;fill:none}
+#submit{padding:8px 20px;background:#315dc6;color:#fff;font-weight:600}#submit:hover:enabled{background:#214ba9}
+#notice{padding:18px 3px 12px;border-bottom:1px solid var(--line)}#notice.warn{color:var(--alert)}
+#empty{text-align:center;margin:auto;padding:28px 8px;color:var(--soft)}#empty svg{width:50px;height:50px;stroke:var(--accent);stroke-width:1.2;margin-bottom:12px}
+#results:empty{display:none}
+.hit{display:block;width:100%;text-align:left;padding:16px 10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.hit strong{display:block;font-size:16px;color:var(--accent);margin-bottom:3px}.hit p{margin-top:9px;line-height:1.7}
+dialog{background:var(--paper);color:var(--ink);border:1px solid var(--line);width:min(720px,94vw);padding:0 24px 26px;border-radius:14px}
+dialog::backdrop{background:#10162466}dialog header{position:sticky;top:0;background:var(--paper);padding:16px 0;border-bottom:1px solid var(--line);margin-bottom:12px}
+#original{white-space:pre-wrap;font-size:15px;line-height:1.9;margin-top:18px}
+@media(max-width:660px){body{grid-template-columns:1fr;grid-template-rows:min(37vh,260px) 1fr}aside,main{padding:12px 14px}aside{border:0;border-bottom:1px solid var(--line)}#scope{margin:0}label{padding:5px}footer{padding-top:4px}#submit{padding:7px 13px}}
+</style>
+</head>
+<body>
+<aside>
+  <header><h1 id="title"></h1><button id="refresh"></button></header>
+  <div id="scope" class="row"><span id="count" aria-live="polite"></span><button id="clear"></button></div>
+  <div id="spaces"></div>
+  <footer><button id="prev">‹</button><span id="pages"></span><button id="next">›</button></footer>
+</aside>
+<main>
+  <form autocomplete="off"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
+    <input id="query" type="search" maxlength="512" spellcheck="false" autocomplete="off"><button id="submit"></button></form>
+  <p id="notice" role="status"></p>
+  <div id="empty"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 6q7-3 14 1 7-4 14-1v20q-7-3-14 1-7-4-14-1zM16 7v20M6 11l6 1M6 15l6 1M20 12l6-1M20 16l6-1"/></svg><p id="hint"></p></div>
+  <div id="results"></div>
+</main>
+<dialog aria-labelledby="document"><header><h2 id="document"></h2><button id="close" autofocus></button></header><small id="location"></small><p id="original"></p></dialog>
+<script>
+const zh = new URLSearchParams(location.search).get('locale') !== 'en'
+const t = (cn,en) => zh ? cn : en
+const api = window.dshKnowledge, by = id => document.getElementById(id)
+const dialog = document.querySelector('dialog'), query = by('query'), selected = new Map()
+document.documentElement.lang = zh ? 'zh' : 'en'
+document.title = by('title').textContent = t('知识空间','Knowledge spaces')
+by('refresh').textContent = t('刷新','Refresh')
+by('clear').textContent = t('清空','Clear')
+by('submit').textContent = t('搜索','Search')
+by('close').textContent = t('关闭','Close')
+query.placeholder = t('在已选空间中搜索','Search selected spaces')
+query.setAttribute('aria-label',query.placeholder)
+by('prev').setAttribute('aria-label',t('上一页','Previous page'))
+by('next').setAttribute('aria-label',t('下一页','Next page'))
+const busy = t('正在加载…','Loading…'), failure = t('资料不可用，请检查权限或刷新后重试。','Unavailable. Check permissions or refresh and retry.')
+let serial = 0, page = 1, loading = false, searching = false
+const position = h => t('第 '+h.page+' 页 · 第 '+h.lineStart+'–'+h.lineEnd+' 行','Page '+h.page+' · Lines '+h.lineStart+'–'+h.lineEnd)
+function status(message, warning=false) {
+  by('notice').textContent = message
+  by('notice').classList.toggle('warn',warning)
+}
+function controls() {
+  by('count').textContent = t('已选 '+selected.size+' / 200',selected.size+' / 200 selected')
+  by('clear').disabled = loading || !selected.size
+  by('submit').disabled = loading || searching || !selected.size || !query.value.trim()
+  for (const box of by('spaces').querySelectorAll('input')) {
+    box.checked = selected.has(box.value)
+    box.disabled = !box.checked && selected.size >= 200
+  }
+}
+function clearResult() {
+  ++serial
+  searching = false
+  dialog.close()
+  by('original').textContent = by('document').textContent = by('location').textContent = ''
+  by('results').replaceChildren()
+  by('empty').hidden = false
+  by('hint').textContent = selected.size ? t('输入关键词，查找相关资料。','Enter keywords to find sources.') : t('选择一个或多个知识空间开始搜索。','Select one or more spaces to start searching.')
+  status(t('仅搜索当前账号可读的有效资料','Only current sources you can access are searched'))
+  controls()
+}
+function changed() {
+  if (loading) return
+  clearResult()
+  api.reset().catch(() => status(failure,true))
+}
+async function load(target) {
+  clearResult()
+  const request = serial
+  loading = true
+  by('prev').disabled = by('next').disabled = true
+  by('pages').textContent = ''
+  by('spaces').textContent = busy
+  controls()
+  try {
+    const data = await api.listSpaces(target)
+    if (serial !== request) return
+    page = data.page
+    by('spaces').textContent = data.total ? '' : t('暂无可用空间','No spaces available')
+    by('pages').textContent = data.total ? page+' / '+Math.ceil(data.total/data.pageSize) : '—'
+    by('prev').disabled = page <= 1
+    by('next').disabled = page*data.pageSize >= data.total
+    for (const s of data.spaces) {
+      const label = document.createElement('label'), box = document.createElement('input')
+      box.type = 'checkbox'
+      box.value = s.spaceId
+      box.onchange = () => { if (box.checked) selected.set(s.spaceId,s.name); else selected.delete(s.spaceId); changed() }
+      label.append(box,s.name)
+      by('spaces').append(label)
+    }
+    by('spaces').scrollTop = 0
+    if (!data.total) { selected.clear(); by('hint').textContent = t('暂无可用空间，请联系管理员。','No spaces available. Contact your administrator.') }
+  } catch {
+    if (serial === request) { selected.clear(); by('spaces').textContent = ''; status(failure,true) }
+  } finally { if (serial === request) { loading = false; controls() } }
+}
+async function openSource(revision,index) {
+  const request = ++serial
+  by('document').textContent = t('原文','Source')
+  by('location').textContent = ''
+  by('original').textContent = busy
+  dialog.showModal()
+  try {
+    const h = await api.readSection(revision,index)
+    if (request !== serial || !dialog.open) return
+    by('document').textContent = h.title
+    by('location').textContent = [h.heading,position(h)].filter(Boolean).join(' · ')
+    by('original').textContent = h.text
+    dialog.scrollTop = 0
+  } catch { if (request === serial) { clearResult(); status(failure,true) } }
+}
+document.querySelector('form').onsubmit = async event => {
+  event.preventDefault()
+  if (by('submit').disabled) return
+  clearResult()
+  const request = serial
+  searching = true
+  controls()
+  status(busy)
+  by('empty').hidden = true
+  try {
+    const data = await api.search(query.value.trim(),[...selected.keys()])
+    if (request !== serial) return
+    status(t('找到 '+data.hits.length+' 条结果',data.hits.length+' results')+(data.degraded ? t(' · 部分资料暂不可用',' · Some sources are unavailable') : ''),data.degraded)
+    by('empty').hidden = !!data.hits.length
+    by('hint').textContent = t('未找到相关资料，请更换关键词。','No results. Try different keywords.')
+    data.hits.forEach((h,i) => {
+      const row = document.createElement('button')
+      row.className = 'hit'
+      const title = document.createElement('strong'), meta = document.createElement('small'), preview = document.createElement('p')
+      title.textContent = '['+(i+1)+']  '+h.title
+      meta.textContent = [selected.get(h.spaceId),h.heading,position(h),t('查看原文','View source')].filter(Boolean).join(' · ')
+      preview.textContent = h.preview
+      row.append(title,meta,preview)
+      row.onclick = () => openSource(data.revision,i)
+      by('results').append(row)
+    })
+  } catch { if (serial === request) { clearResult(); status(failure,true) } }
+  finally { if (serial === request) { searching = false; controls() } }
+}
+by('close').onclick = () => dialog.close()
+dialog.onclose = () => { by('original').textContent = by('document').textContent = by('location').textContent = '' }
+by('clear').onclick = () => { selected.clear(); changed() }
+by('refresh').onclick = () => { selected.clear(); load(1) }
+by('prev').onclick = () => load(page-1)
+by('next').onclick = () => load(page+1)
+query.oninput = changed
+window.onpagehide = () => { query.value = ''; selected.clear(); clearResult(); by('spaces').replaceChildren() }
+load(1)
+</script>
+</body>
+</html>

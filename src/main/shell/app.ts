@@ -78,6 +78,7 @@ import {
   SAFE_MODE_RENDERER_FLAG
 } from './mobile-pairing'
 import { presentMobilePairing } from './mobile-window'
+import { presentKnowledge } from './knowledge-window'
 import { DESKTOP_PROFILE } from './safe-mode-page'
 import { isStartupRecoveryPageUrl, loadStartupRecoveryPlan, readStartupRecoveryNavigation, recordStartupRepairRound, startupRecoveryTargets } from './startup-recovery'
 import { runStartupRecovery } from './startup-recovery-session'
@@ -1401,6 +1402,7 @@ async function main(): Promise<void> {
     return { ok: await restartDesktop() }
   })
   intranetAccount = createIntranetAccount(process.platform, safeMode, {
+    openKnowledge: (client, locale) => presentKnowledge(client, locale, packagedPagePath('knowledge.html'), window),
     storage: () => intranetStorage(app.getPath('userData'), safeStorage),
     open: url => shell.openExternal(url),
     show: options => dialog.showMessageBox(options)
