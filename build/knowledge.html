@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'sha256-75qMQ7+bBMCzWibGDfHfBoP7Cqpny5M7RqdgSEIhoJg='">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'sha256-wqGYmrlVFTf005MxZCaOpvTNV6b6D/yXplLhMkvQOmk='">
 <title>DSH Desktop</title>
 <style>
 :root { color-scheme:light dark; --paper:#fff; --side:#f6f7f9; --ink:#20232c; --soft:#60697a; --line:#e1e5ec; --accent:#315dc6; --tint:#e6eeff; --alert:#9b5219 }
@@ -37,14 +37,26 @@ dialog{background:var(--paper);color:var(--ink);border:1px solid var(--line);wid
 dialog::backdrop{background:#10162466}dialog header{position:sticky;top:0;background:var(--paper);padding:16px 0;border-bottom:1px solid var(--line);margin-bottom:12px}
 #original{white-space:pre-wrap;font-size:15px;line-height:1.9;margin-top:18px}
 @media(max-width:660px){body{grid-template-columns:1fr;grid-template-rows:min(37vh,260px) 1fr}aside,main{padding:12px 14px}aside{border:0;border-bottom:1px solid var(--line)}#scope{margin:0}label{padding:5px}footer{padding-top:4px}#submit{padding:7px 13px}}
+body.pick{display:block}
+.pick main,[hidden]{display:none!important}
+.pick aside{height:100%;background:var(--paper);border:0;padding:20px 24px}
+.pick label{padding:11px 10px}
+#explain{margin-top:6px;font-size:13px;color:var(--soft)}
+#choice{display:flex;align-items:center;gap:8px;justify-content:flex-end;margin-top:14px}
+#apply{color:white;background:#315dc6;padding:8px 16px}
+#apply:hover:enabled{background:#214ba9}
+#issue{font-size:13px;color:var(--alert);margin-top:10px}
 </style>
 </head>
 <body>
 <aside>
   <header><h1 id="title"></h1><button id="refresh"></button></header>
+  <p id="explain" hidden></p>
   <div id="scope" class="row"><span id="count" aria-live="polite"></span><button id="clear"></button></div>
   <div id="spaces"></div>
   <footer><button id="prev">‹</button><span id="pages"></span><button id="next">›</button></footer>
+  <p id="issue" role="alert" hidden></p>
+  <div id="choice" hidden><button id="cancel"></button><button id="apply"></button></div>
 </aside>
 <main>
   <form autocomplete="off"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
@@ -70,13 +82,18 @@ query.setAttribute('aria-label',query.placeholder)
 by('prev').setAttribute('aria-label',t('上一页','Previous page'))
 by('next').setAttribute('aria-label',t('下一页','Next page'))
 const busy = t('正在加载…','Loading…'), failure = t('资料不可用，请检查权限或刷新后重试。','Unavailable. Check permissions or refresh and retry.')
-let serial = 0, page = 1, loading = false, searching = false
+let serial = 0, page = 1, loading = false, searching = false, picking = false, applied = 0
 const position = h => t('第 '+h.page+' 页 · 第 '+h.lineStart+'–'+h.lineEnd+' 行','Page '+h.page+' · Lines '+h.lineStart+'–'+h.lineEnd)
 function status(message, warning=false) {
   by('notice').textContent = message
   by('notice').classList.toggle('warn',warning)
 }
 function controls() {
+  if (picking) {
+    by('apply').disabled = loading || (!selected.size && !applied)
+    by('apply').textContent = selected.size || !applied
+      ? t('用于此会话','Use in this chat') : t('停止自动引用','Stop using knowledge')
+  }
   by('count').textContent = t('已选 '+selected.size+' / 200',selected.size+' / 200 selected')
   by('clear').disabled = loading || !selected.size
   by('submit').disabled = loading || searching || !selected.size || !query.value.trim()
@@ -103,6 +120,7 @@ function changed() {
 }
 async function load(target) {
   clearResult()
+  by('issue').hidden = true
   const request = serial
   loading = true
   by('prev').disabled = by('next').disabled = true
@@ -118,6 +136,7 @@ async function load(target) {
     by('prev').disabled = page <= 1
     by('next').disabled = page*data.pageSize >= data.total
     for (const s of data.spaces) {
+      if (selected.has(s.spaceId)) selected.set(s.spaceId,s.name)
       const label = document.createElement('label'), box = document.createElement('input')
       box.type = 'checkbox'
       box.value = s.spaceId
@@ -128,7 +147,10 @@ async function load(target) {
     by('spaces').scrollTop = 0
     if (!data.total) { selected.clear(); by('hint').textContent = t('暂无可用空间，请联系管理员。','No spaces available. Contact your administrator.') }
   } catch {
-    if (serial === request) { selected.clear(); by('spaces').textContent = ''; status(failure,true) }
+    if (serial === request) {
+      selected.clear(); by('spaces').textContent = ''; status(failure,true)
+      if (picking) { by('issue').textContent = failure; by('issue').hidden = false }
+    }
   } finally { if (serial === request) { loading = false; controls() } }
 }
 async function openSource(revision,index) {
@@ -178,12 +200,41 @@ document.querySelector('form').onsubmit = async event => {
 by('close').onclick = () => dialog.close()
 dialog.onclose = () => { by('original').textContent = by('document').textContent = by('location').textContent = '' }
 by('clear').onclick = () => { selected.clear(); changed() }
-by('refresh').onclick = () => { selected.clear(); load(1) }
+by('refresh').onclick = () => { if (!picking) selected.clear(); load(1) }
 by('prev').onclick = () => load(page-1)
 by('next').onclick = () => load(page+1)
 query.oninput = changed
 window.onpagehide = () => { query.value = ''; selected.clear(); clearResult(); by('spaces').replaceChildren() }
-load(1)
+async function start() {
+  try {
+    const { ids } = await api.selection()
+    if (ids !== null) {
+      picking = true
+      document.body.classList.add('pick')
+      document.title = by('title').textContent = t('会话知识库','Chat knowledge')
+      by('explain').textContent = t('仅限当前会话。提问时将相关片段发送给企业模型。','Only for this chat. Relevant excerpts will be sent to the enterprise model when you ask a question.')
+      by('choice').hidden = by('explain').hidden = false
+      by('cancel').textContent = t('取消','Cancel')
+      by('cancel').onclick = () => window.close()
+      document.addEventListener('keydown', event => { if (event.key === 'Escape') window.close() })
+      for (const id of ids) selected.set(id,'')
+      applied = ids.length
+      by('apply').onclick = async () => {
+        by('apply').disabled = true
+        try {
+          await api.apply([...selected.keys()])
+          window.close()
+        } catch {
+          by('issue').textContent = failure
+          by('issue').hidden = false
+          controls()
+        }
+      }
+    }
+    await load(1)
+  } catch { status(failure,true) }
+}
+void start()
 </script>
 </body>
 </html>

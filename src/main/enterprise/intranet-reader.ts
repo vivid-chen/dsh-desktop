@@ -16,7 +16,14 @@ function display({ title, heading, page, lineStart, lineEnd }: KnowledgeHit) {
 }
 
 /** One result set per window. The renderer never provides arbitrary source identifiers. */
-export function createReader(client: KnowledgeClient) {
+export interface CitationScope {
+  readonly signal: AbortSignal
+  get(): string[]
+  set(ids: string[]): void
+}
+
+export function createReader(client: KnowledgeClient, scope?: CitationScope) {
+  const shown = new Set<string>()
   let revision = 0
   let closed = false
   let pending: AbortController | undefined
@@ -27,7 +34,16 @@ export function createReader(client: KnowledgeClient) {
     revision++
   }
   async function invoke(...[action, ...args]: unknown[]) {
-    check(!closed && !client.signal.aborted)
+    check(!closed && !client.signal.aborted && !scope?.signal.aborted)
+    if (action === 'selection' && !args.length) return { ids: scope?.get() ?? null }
+    if (action === 'apply') {
+      const ids = args[0]
+      check(scope && args.length === 1 && Array.isArray(ids) && ids.length <= 200 && new Set(ids).size === ids.length)
+      const previous = new Set(scope.get())
+      check(ids.every(id => typeof id === 'string' && (shown.has(id) || previous.has(id))))
+      scope.set([...ids])
+      return
+    }
     if (action === 'reset' && !args.length) return reset()
     const [first, second] = args
     if (action === 'readSection') pending?.abort()
@@ -39,6 +55,7 @@ export function createReader(client: KnowledgeClient) {
         check(args.length === 1 && typeof first === 'number' && Number.isInteger(first) && first > 0 && first <= 2147483647)
         const page = await client.listSpaces(first, 20, signal)
         check(!signal.aborted)
+        if (scope) for (const item of page.spaces) shown.add(item.spaceId)
         return page
       }
       if (action === 'search') {

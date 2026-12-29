@@ -16,6 +16,43 @@ interface Registration {
 }
 
 describe('DSH Desktop client slot occupants', () => {
+  it('offers knowledge on demand for the active session without fetching material at mount', async () => {
+    const source = await readFile(path.join(projectRoot, 'packages', 'dsh-desktop-client-ui', 'client.js'), 'utf8')
+    let factory!: (require: (name: string) => unknown) => { apply: (ctx: unknown) => void }
+    let entry: Registration | undefined
+    let dispose: (() => void) | undefined
+    let status: unknown = null
+    const off = vi.fn()
+    const bridge = { getKnowledgeCount: vi.fn(async () => 0), openSessionKnowledge: vi.fn(async () => {}),
+      onIntranetChange: () => off }
+    const react = {
+      createElement: (type: string, props: object, ...children: unknown[]) => ({ type, props, children }),
+      useState: () => [status, (value: unknown) => { status = value }],
+      useEffect: (effect: () => () => void) => { dispose ??= effect() }
+    }
+    vm.runInNewContext(source, { document: { getElementById: () => true }, window: {
+      dshDesktop: bridge, __ModuleLoader__: { load: (definition: { factory: typeof factory }) => { factory = definition.factory } }
+    } })
+    factory(id => id === 'react' ? react : {}).apply({
+      effect: (cb: () => void) => cb(), get: () => undefined, theme: { overrideTokens: vi.fn() },
+      locale: { register: vi.fn(), bind: () => (key: string) => key },
+      slots: { inject: (_key: string, run: () => void) => run(),
+        register(config: Registration['config'], component: Registration['component']) {
+          if (config.name === 'conversation.input.dock' && config.id === 'desktop-session-knowledge') entry = { config, component }
+        } }
+    })
+    const view = (sessionId: string) => entry!.component({ session: { sessionId }, t: (key: string) => key }) as
+      { props: { onClick: () => void } } | null
+    expect(view('a')).toBeNull()
+    await vi.waitFor(() => expect(status).toEqual({ sessionId: 'a', count: 0 }))
+    expect(view('b')).toBeNull()
+    expect(bridge.openSessionKnowledge).not.toHaveBeenCalled()
+    view('a')!.props.onClick()
+    expect(bridge.openSessionKnowledge).toHaveBeenCalledWith('a')
+    dispose?.()
+    expect(off).toHaveBeenCalledOnce()
+  })
+
   it('mounts an account action with its own subscription, ignores late labels and opens the native menu', async () => {
     const source = await readFile(path.join(projectRoot, 'packages/dsh-desktop-client-ui/client.js'), 'utf8')
     let factory!: (require: (name: string) => unknown) => { apply: (ctx: unknown) => void }

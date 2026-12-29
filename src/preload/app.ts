@@ -90,6 +90,8 @@ if (appDocument) {
 const desktopBridge: {
   protocolVersion: number
   getIntranetLabel?: () => Promise<string>
+  getKnowledgeCount?: (sessionId: string) => Promise<number | null>
+  openSessionKnowledge?: (sessionId: string) => Promise<void>
   onIntranetChange?: (listener: () => void) => () => void
   openIntranetMenu?: () => Promise<void>
   openMobilePairing?: () => Promise<{ ok?: boolean; error?: string } | void>
@@ -169,6 +171,13 @@ if (appDocument && !isSafeModeRenderer(process.argv)) {
       return () => { ipcRenderer.removeListener('dsh-desktop:intranet-changed', receive) }
     }
     desktopBridge.openIntranetMenu = async () => { await ipcRenderer.invoke('dsh-desktop:intranet-menu') }
+    desktopBridge.getKnowledgeCount = async sessionId => {
+      const count: unknown = await ipcRenderer.invoke('dsh-desktop:knowledge-count', sessionId)
+      return typeof count === 'number' && Number.isInteger(count) && count >= 0 && count <= 200 ? count : null
+    }
+    desktopBridge.openSessionKnowledge = async sessionId => {
+      if (await ipcRenderer.invoke('dsh-desktop:knowledge-open', sessionId) !== true) throw new Error('Knowledge unavailable')
+    }
   }
   desktopBridge.openMobilePairing = () => ipcRenderer.invoke(DESKTOP_IPC.mobileOpen) as Promise<{ ok?: boolean; error?: string } | void>
   desktopBridge.getMobileStatus = () => ipcRenderer.invoke(DESKTOP_IPC.mobileStatus) as Promise<{ connected?: boolean }>

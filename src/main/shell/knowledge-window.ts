@@ -6,13 +6,18 @@ import { legacyLocale } from '../../shared/desktop-locale'
 import { READER_CHANNEL } from '../../shared/intranet-reader'
 import { DESKTOP_SCHEME, desktopResourceUrl } from '../desktop-protocol'
 import type { KnowledgeClient } from '../enterprise/intranet-knowledge'
-import { createReader, ownsReader } from '../enterprise/intranet-reader'
+import { createReader, ownsReader, type CitationScope } from '../enterprise/intranet-reader'
 
 const windows = new WeakMap<AbortSignal, BrowserWindow>()
+interface Binding { sessionId: string, scope: CitationScope }
+const selectors = new WeakMap<AbortSignal, { sessionId: string, window: BrowserWindow }>()
 
-export async function presentKnowledge(client: KnowledgeClient, locale: string, pagePath: string, parent?: BrowserWindow) {
-  if (client.signal.aborted || parent?.isDestroyed()) return
-  const current = windows.get(client.signal)
+export async function presentKnowledge(client: KnowledgeClient, locale: string, pagePath: string, parent?: BrowserWindow,
+  binding?: Binding) {
+  if (client.signal.aborted || parent?.isDestroyed() || (binding && binding.scope.signal !== client.signal)) return
+  const picker = selectors.get(client.signal)
+  if (binding && picker && picker.sessionId !== binding.sessionId && !picker.window.isDestroyed()) picker.window.destroy()
+  const current = binding ? selectors.get(client.signal)?.window : windows.get(client.signal)
   if (current && !current.isDestroyed()) {
     if (current.isMinimized()) current.restore()
     current.show()
@@ -23,21 +28,24 @@ export async function presentKnowledge(client: KnowledgeClient, locale: string, 
   const url = desktopResourceUrl('knowledge.html', { locale: lang })
   const isolated = session.fromPartition('knowledge-' + randomUUID(), { cache: false })
   const window = new BrowserWindow({
-    parent, width: 980, height: 700, minWidth: 380, minHeight: 490, show: false,
+    parent, modal: Boolean(binding && parent), width: binding ? 500 : 980, height: binding ? 540 : 700,
+    minWidth: 380, minHeight: 490, show: false,
     title: lang === 'zh' ? '知识空间' : 'Knowledge spaces',
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#191b20' : '#ffffff',
     webPreferences: { session: isolated, sandbox: true, contextIsolation: true, webSecurity: true,
       nodeIntegration: false, devTools: false, spellcheck: false,
       preload: fileURLToPath(new URL('../preload/knowledge.cjs', import.meta.url)) }
   })
-  windows.set(client.signal, window)
+  if (binding) selectors.set(client.signal, { sessionId: binding.sessionId, window })
+  else windows.set(client.signal, window)
   const contents = window.webContents
-  const reader = createReader(client)
+  const reader = createReader(client, binding?.scope)
   const destroy = () => { if (!window.isDestroyed()) window.destroy() }
   window.once('closed', () => {
     reader.close()
     client.signal.removeEventListener('abort', destroy)
     if (windows.get(client.signal) === window) windows.delete(client.signal)
+    if (selectors.get(client.signal)?.window === window) selectors.delete(client.signal)
     isolated.protocol.unhandle(DESKTOP_SCHEME)
     isolated.webRequest.onBeforeRequest(null)
   })

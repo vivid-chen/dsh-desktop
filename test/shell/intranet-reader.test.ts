@@ -13,6 +13,30 @@ function setup() {
   return { client, session, reader: createReader(client) }
 }
 
+it('only applies explicitly chosen visible spaces to a live conversation, including clear', async () => {
+  const { client, session, reader: manual } = setup()
+  const scope = { signal: session.signal, get: () => ['7'], set: vi.fn() }
+  const reader = createReader(client, scope)
+  await expect(manual.invoke('selection')).resolves.toEqual({ ids: null })
+  await expect(manual.invoke('apply', ['7'])).rejects.toThrow()
+  await expect(reader.invoke('selection')).resolves.toEqual({ ids: ['7'] })
+  expect(client.listSpaces).not.toHaveBeenCalled()
+  await expect(reader.invoke('apply', ['9'])).rejects.toThrow()
+  vi.mocked(client.listSpaces).mockResolvedValue({ page: 1, pageSize: 20, total: 1,
+    spaces: [{ spaceId: '9', name: 'Team', secretLevel: 0 }] })
+  await reader.invoke('listSpaces', 1)
+  await expect(reader.invoke('apply', ['9', '9'])).rejects.toThrow()
+  expect(scope.set).not.toHaveBeenCalled()
+  await reader.invoke('apply', ['9', '7'])
+  expect(scope.set).toHaveBeenCalledWith(['9', '7'])
+  await reader.invoke('apply', [])
+  expect(scope.set).toHaveBeenLastCalledWith([])
+  expect(client.search).not.toHaveBeenCalled()
+  session.abort()
+  await expect(reader.invoke('apply', ['9'])).rejects.toThrow()
+  expect(scope.set).toHaveBeenCalledTimes(2)
+})
+
 it('only permits the exact owned top-level frame and URL', () => {
   const url = 'dsh-desktop://desktop/knowledge.html?locale=zh'
   const frame = { url }

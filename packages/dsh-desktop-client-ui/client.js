@@ -207,6 +207,39 @@ window.__ModuleLoader__.load({
     }
 
     const ENTERPRISE_NS = 'dsh-desktop-enterprise-entry'
+    function SessionKnowledge({ session, t }) {
+      const bridge = window.dshDesktop
+      const sessionId = session.sessionId
+      const [state, setState] = React.useState(null)
+      React.useEffect(() => {
+        let version = 0
+        const refresh = () => {
+          const request = ++version
+          setState(null)
+          void bridge.getKnowledgeCount(sessionId).then(count => {
+            if (version === request && count !== null) setState({ sessionId, count })
+          }).catch(() => {})
+        }
+        const unsubscribe = bridge.onIntranetChange(refresh)
+        refresh()
+        return () => { version++; unsubscribe() }
+      }, [sessionId])
+      if (!state || state.sessionId !== sessionId) return null
+      const active = state.count > 0
+      const name = t('knowledge') + (active ? ' · ' + state.count : '')
+      return React.createElement('button', {
+        type: 'button', 'data-dsh-knowledge': true, 'aria-haspopup': 'dialog', 'aria-pressed': active,
+        title: t('knowledgeHint'), onClick: () => {
+          void bridge.openSessionKnowledge(sessionId).catch(() => {
+            setState(current => current === state ? { ...current, failed: true } : current)
+          })
+        }
+      }, React.createElement('svg', { 'aria-hidden': true, width: 16, height: 16, viewBox: '0 0 24 24',
+        fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinejoin: 'round' },
+        React.createElement('path', { d: 'M2 5q5-2 10 1 5-3 10-1v14q-5-2-10 1-5-3-10-1zM12 6v14' })),
+      name, state.failed && React.createElement('span', { role: 'alert' }, t('knowledgeError')))
+    }
+
     function IntranetAccountButton({ t, wide }) {
       const bridge = window.dshDesktop
       const [label, setLabel] = React.useState('')
@@ -445,13 +478,21 @@ window.__ModuleLoader__.load({
       ctx.effect(() => ctx.locale.register(ACTIONS_NS, actionMessages))
       const actionText = ctx.locale.bind(ACTIONS_NS)
       ctx.effect(() => ctx.locale.register(ENTERPRISE_NS, {
-        zh: { learnMore: '了解企业版', account: '企业账号' }, en: { learnMore: 'Explore Enterprise', account: 'Enterprise account' },
+        zh: { learnMore: '了解企业版', account: '企业账号', knowledge: '知识库', knowledgeHint: '仅在本会话使用所选知识空间，需要使用企业模型', knowledgeError: '暂时无法打开，请重试' },
+        en: { learnMore: 'Explore Enterprise', account: 'Enterprise account', knowledge: 'Knowledge', knowledgeHint: 'Choose spaces for this chat with an enterprise model', knowledgeError: 'Could not open. Try again.' },
         ja: { learnMore: 'エンタープライズ版について', account: '企業アカウント' }, es: { learnMore: 'Conocer la edición empresarial', account: 'Cuenta empresarial' },
         fr: { learnMore: 'Découvrir la version entreprise', account: 'Compte professionnel' }, de: { learnMore: 'Enterprise-Version entdecken', account: 'Unternehmenskonto' },
         ru: { learnMore: 'Корпоративная версия', account: 'Корпоративная учётная запись' }, pt: { learnMore: 'Conhecer a versão empresarial', account: 'Conta empresarial' }
       }))
       const enterpriseText = ctx.locale.bind(ENTERPRISE_NS)
       const bridge = window.dshDesktop
+      if (typeof bridge?.getKnowledgeCount === 'function' && typeof bridge.onIntranetChange === 'function' &&
+          typeof bridge.openSessionKnowledge === 'function') {
+        ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+          name: 'conversation.input.dock', id: 'desktop-session-knowledge', order: 30, locale: ENTERPRISE_NS,
+          inject: () => ({ t: enterpriseText })
+        }, SessionKnowledge))
+      }
       if (typeof bridge?.getIntranetLabel === 'function' && typeof bridge.onIntranetChange === 'function' &&
           typeof bridge.openIntranetMenu === 'function') {
         ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
@@ -498,6 +539,15 @@ window.__ModuleLoader__.load({
           }
           [data-dsh-enterprise-entry]:hover { color:var(--dsw-alias-label-primary); background:var(--dsw-alias-interactive-bg-hover); }
           [data-dsh-enterprise-entry]:focus-visible { outline:2px solid var(--dsw-alias-state-business-primary); outline-offset:1px; }
+          [data-dsh-knowledge] {
+            display:inline-flex; align-self:flex-start; align-items:center; gap:6px; width:fit-content; max-width:100%;
+            margin:0 0 6px 4px; padding:5px 10px; border-radius:14px; border:1px solid var(--dsw-alias-border-subtle,#8884);
+            color:var(--dsw-alias-label-secondary); background:transparent; font:inherit; font-size:13px;
+            cursor:pointer; -webkit-app-region:no-drag;
+          }
+          [data-dsh-knowledge][aria-pressed="true"] { color:var(--dsw-alias-state-business-primary); border-color:currentColor; }
+          [data-dsh-knowledge]:hover { background:var(--dsw-alias-interactive-bg-hover); }
+          [data-dsh-knowledge]:focus-visible { outline:2px solid currentColor; outline-offset:2px; }
           [data-dsh-intranet-account] {
             box-sizing:border-box; appearance:none; display:flex; align-items:center; gap:10px;
             width:100%; min-width:0; height:36px; padding:0 10px; border:0; border-radius:8px;

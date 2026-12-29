@@ -45,6 +45,7 @@ import { desktopMenuMessages } from './menu-messages'
 import { usesDesktopCaption, type DesktopMenuCommand } from '../../shared/desktop-menu'
 import { intranetStorage } from '../enterprise/intranet-storage'
 import { createIntranetAccount } from '../enterprise/intranet-account'
+import { isCitationSessionId } from '../../shared/intranet-model-route'
 import { parseWindowsMenuRequest, windowsMenuTemplate } from '../windows-menu'
 import { applyMacosWindowBackdrop } from '../macos-window-backdrop'
 import { desktopWindowChrome, windowsChromeBackground, windowsTitleBarOverlay } from './window-chrome'
@@ -1428,6 +1429,19 @@ async function main(): Promise<void> {
   if (intranetAccount) {
     const account = intranetAccount
     app.once('will-quit', account.dispose)
+    ipcMain.handle('dsh-desktop:knowledge-count', (event, sessionId: unknown) => {
+      assertMain(event)
+      return isCitationSessionId(sessionId) ? account.citationScope(sessionId)?.get().length ?? null : null
+    })
+    ipcMain.handle('dsh-desktop:knowledge-open', async (event, sessionId: unknown) => {
+      const owner = assertMain(event)
+      if (!isCitationSessionId(sessionId)) return false
+      const scope = account.citationScope(sessionId)
+      if (!scope) return false
+      const client = account.knowledge()
+      if (!client) return false
+      return Boolean(await presentKnowledge(client, menuLocale, packagedPagePath('knowledge.html'), owner, { sessionId, scope }))
+    })
     ipcMain.handle('dsh-desktop:intranet-label', event => {
       assertMain(event)
       return account.displayLabel()
@@ -1439,6 +1453,8 @@ async function main(): Promise<void> {
     })
     window.once('closed', () => {
       ipcMain.removeHandler('dsh-desktop:intranet-label')
+      ipcMain.removeHandler('dsh-desktop:knowledge-count')
+      ipcMain.removeHandler('dsh-desktop:knowledge-open')
       ipcMain.removeHandler('dsh-desktop:intranet-menu')
     })
   }
