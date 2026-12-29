@@ -207,6 +207,38 @@ window.__ModuleLoader__.load({
     }
 
     const ENTERPRISE_NS = 'dsh-desktop-enterprise-entry'
+    function IntranetAccountButton({ t, wide }) {
+      const bridge = window.dshDesktop
+      const [label, setLabel] = React.useState('')
+      React.useEffect(() => {
+        let revision = 0
+        const refresh = () => {
+          const request = ++revision
+          setLabel('')
+          void bridge.getIntranetLabel().then(value => {
+            if (revision === request && typeof value === 'string') setLabel(value)
+          }).catch(() => { /* Show the account entry while the main window is unavailable. */ })
+        }
+        const unsubscribe = bridge.onIntranetChange(refresh)
+        refresh()
+        return () => { revision++; unsubscribe() }
+      }, [bridge])
+      const account = t('account')
+      const title = label ? account + ' · ' + label : account
+      return React.createElement('button', {
+        type: 'button', 'data-dsh-intranet-account': true, 'data-wide': wide, title,
+        'aria-label': title, 'aria-haspopup': 'menu',
+        onClick: () => { void bridge.openIntranetMenu().catch(() => { /* Closing the window can dismiss the menu. */ }) }
+      },
+      React.createElement('svg', { 'aria-hidden': true, width: 19, height: 19, viewBox: '0 0 24 24',
+        stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', fill: 'none' },
+        React.createElement('circle', { cx: 12, cy: 8, r: 4 }),
+        React.createElement('path', { d: 'M4 20c.2-4 3.5-6 8-6s7.8 2 8 6' })),
+      wide && React.createElement('span', { dir: 'auto' }, label || account),
+      wide && React.createElement('svg', { 'aria-hidden': true, width: 14, height: 14, viewBox: '0 0 16 16' },
+        React.createElement('path', { d: 'm4 6 4 4 4-4', stroke: 'currentColor', strokeWidth: 1.5, fill: 'none' })))
+    }
+
     function EnterpriseEntry({ t }) {
       return React.createElement('a', {
         href: 'https://dshdesktop.com/zh/enterprise/', target: '_blank', rel: 'noopener noreferrer',
@@ -413,12 +445,20 @@ window.__ModuleLoader__.load({
       ctx.effect(() => ctx.locale.register(ACTIONS_NS, actionMessages))
       const actionText = ctx.locale.bind(ACTIONS_NS)
       ctx.effect(() => ctx.locale.register(ENTERPRISE_NS, {
-        zh: { learnMore: '了解企业版' }, en: { learnMore: 'Explore Enterprise' },
-        ja: { learnMore: 'エンタープライズ版について' }, es: { learnMore: 'Conocer la edición empresarial' },
-        fr: { learnMore: 'Découvrir la version entreprise' }, de: { learnMore: 'Enterprise-Version entdecken' },
-        ru: { learnMore: 'Корпоративная версия' }, pt: { learnMore: 'Conhecer a versão empresarial' }
+        zh: { learnMore: '了解企业版', account: '企业账号' }, en: { learnMore: 'Explore Enterprise', account: 'Enterprise account' },
+        ja: { learnMore: 'エンタープライズ版について', account: '企業アカウント' }, es: { learnMore: 'Conocer la edición empresarial', account: 'Cuenta empresarial' },
+        fr: { learnMore: 'Découvrir la version entreprise', account: 'Compte professionnel' }, de: { learnMore: 'Enterprise-Version entdecken', account: 'Unternehmenskonto' },
+        ru: { learnMore: 'Корпоративная версия', account: 'Корпоративная учётная запись' }, pt: { learnMore: 'Conhecer a versão empresarial', account: 'Conta empresarial' }
       }))
       const enterpriseText = ctx.locale.bind(ENTERPRISE_NS)
+      const bridge = window.dshDesktop
+      if (typeof bridge?.getIntranetLabel === 'function' && typeof bridge.onIntranetChange === 'function' &&
+          typeof bridge.openIntranetMenu === 'function') {
+        ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+          name: 'sidebar.footer.action', id: 'desktop-intranet-account', locale: ENTERPRISE_NS,
+          inject: () => ({ t: enterpriseText })
+        }, IntranetAccountButton))
+      }
       ctx.slots.inject('settings.sidebar.footer', () => ctx.slots.register({
         name: 'settings.sidebar.footer', id: 'desktop-enterprise-entry', locale: ENTERPRISE_NS,
         inject: () => ({ t: enterpriseText })
@@ -458,6 +498,17 @@ window.__ModuleLoader__.load({
           }
           [data-dsh-enterprise-entry]:hover { color:var(--dsw-alias-label-primary); background:var(--dsw-alias-interactive-bg-hover); }
           [data-dsh-enterprise-entry]:focus-visible { outline:2px solid var(--dsw-alias-state-business-primary); outline-offset:1px; }
+          [data-dsh-intranet-account] {
+            box-sizing:border-box; appearance:none; display:flex; align-items:center; gap:10px;
+            width:100%; min-width:0; height:36px; padding:0 10px; border:0; border-radius:8px;
+            color:var(--dsw-alias-label-primary); background:transparent; font:inherit; cursor:pointer;
+            -webkit-app-region:no-drag;
+          }
+          [data-dsh-intranet-account][data-wide="false"] { justify-content:center; width:32px; padding:0; }
+          [data-dsh-intranet-account]:hover { background:var(--dsw-alias-interactive-bg-hover); }
+          [data-dsh-intranet-account]:focus-visible { outline:2px solid var(--dsw-alias-state-business-primary); outline-offset:-2px; }
+          [data-dsh-intranet-account] svg { flex:none; color:var(--dsw-alias-label-secondary); }
+          [data-dsh-intranet-account] span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:start; }
           :root { --dsh-page-title-top-spacing:56px; }
           /* Utilities own their button layout; leave other contributions unconstrained. */
           [data-dsh-desktop-utilities] {

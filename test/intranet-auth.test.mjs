@@ -4,6 +4,7 @@ import {
   assertIntranetOrigin,
   createAuthenticatedMarket,
   deviceAuth,
+  exchangeCode,
   loopbackAuth
 } from '../packages/dsh-desktop-intranet-auth/index.mjs'
 
@@ -30,7 +31,7 @@ function startOAuth() {
       req.on('end', () => {
         const parsed = JSON.parse(body)
         if (parsed.code === 'abc' && parsed.redirect_uri.startsWith('http://127.0.0.1:')) {
-          send(200, { accessToken: 'sk-intranet', tokenType: 'Bearer' })
+          send(200, { accessToken: 'sk-intranet', tokenType: 'Bearer', nickName: ' 王工 ', userName: ' 000178 ' })
         } else send(400, { error: 'invalid_code' })
       })
       return
@@ -42,7 +43,7 @@ function startOAuth() {
     if (req.url === '/ai/oauth/device/token') {
       devicePolls++
       if (devicePolls === 1) { send(409, { error: 'authorization_pending' }); return }
-      send(200, { accessToken: 'sk-intranet' })
+      send(200, { accessToken: 'sk-intranet', nickName: '  ', userName: '000032' })
       return
     }
     if (req.url === '/ai/market/linux/index.json') {
@@ -83,6 +84,8 @@ describe('dsh-desktop intranet auth (feat-064 T13)', () => {
       }
     })
     expect(result.agentKey).toBe('sk-intranet')
+    expect(result).toMatchObject({ nickName: '王工', userName: '000178' })
+    await expect(exchangeCode({ origin, code: 'abc', redirectUri: 'http://127.0.0.1:3000/callback' })).resolves.toBe('sk-intranet')
     expect(result.authorizeURL).toContain('/ai/oauth/authorize')
   })
 
@@ -90,6 +93,8 @@ describe('dsh-desktop intranet auth (feat-064 T13)', () => {
     const { origin } = await startOAuth()
     const result = await deviceAuth({ origin, pollIntervalMs: 10 })
     expect(result.userCode).toBe('AB12CD34')
+    expect(result.nickName).toBeUndefined()
+    expect(result.userName).toBe('000032')
     expect(result.agentKey).toBe('sk-intranet')
     expect(result.authorizeURL).toContain('mode=device')
   })

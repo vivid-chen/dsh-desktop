@@ -16,6 +16,57 @@ interface Registration {
 }
 
 describe('DSH Desktop client slot occupants', () => {
+  it('mounts an account action with its own subscription, ignores late labels and opens the native menu', async () => {
+    const source = await readFile(path.join(projectRoot, 'packages/dsh-desktop-client-ui/client.js'), 'utf8')
+    let factory!: (require: (name: string) => unknown) => { apply: (ctx: unknown) => void }
+    let entry: Registration | undefined
+    let reload!: () => void
+    let dispose: (() => void) | undefined
+    let finish!: (value: string) => void
+    let label = ''
+    const unsubscribe = vi.fn()
+    const bridge = {
+      getIntranetLabel: vi.fn(async () => '李工').mockImplementationOnce(() => new Promise(resolve => { finish = resolve })),
+      onIntranetChange: (listener: () => void) => { reload = listener; return unsubscribe },
+      openIntranetMenu: vi.fn(async () => {})
+    }
+    const react = {
+      createElement: (type: string, props: object, ...children: unknown[]) => ({ type, props, children }),
+      useState: () => [label, (value: string) => { label = value }],
+      useEffect: (effect: () => () => void) => { dispose ??= effect() }
+    }
+    vm.runInNewContext(source, { document: { getElementById: () => true }, window: {
+      dshDesktop: bridge, __ModuleLoader__: { load: (definition: { factory: typeof factory }) => { factory = definition.factory } }
+    } })
+    factory(id => id === 'react' ? react : {}).apply({
+      effect: (setup: () => void) => setup(), get: () => undefined,
+      theme: { overrideTokens: vi.fn() }, locale: { register: vi.fn(), bind: () => (key: string) => key },
+      slots: {
+        inject: (_key: string, apply: () => void) => apply(),
+        register(config: Registration['config'], component: Registration['component']) {
+          if (config.name === 'sidebar.footer.action') entry = { config, component }
+        }
+      }
+    })
+    expect(entry?.config.id).toBe('desktop-intranet-account')
+    const render = (wide: boolean) => entry!.component({ wide, t: () => '企业账号' }) as {
+      type: string, props: { title: string, onClick: () => void, 'aria-label': string }
+    }
+    expect(render(true).props.title).toContain('企业账号')
+    reload()
+    await vi.waitFor(() => expect(label).toBe('李工'))
+    finish('过期姓名')
+    await Promise.resolve()
+    const compact = render(false)
+    expect(compact.type).toBe('button')
+    expect(compact.props['aria-label']).toContain('李工')
+    expect(render(true).props.title).toContain('李工')
+    compact.props.onClick()
+    expect(bridge.openIntranetMenu).toHaveBeenCalledOnce()
+    dispose?.()
+    expect(unsubscribe).toHaveBeenCalledOnce()
+  })
+
   it('registers one occupant per brand seat and keeps the official name mark-free', async () => {
     const source = await readFile(
       path.join(projectRoot, 'packages', 'dsh-desktop-client-ui', 'client.js'),

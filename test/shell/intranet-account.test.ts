@@ -205,3 +205,52 @@ it('limits the marketplace menu and its lifetime to the current enterprise login
   account.dispose()
   expect(openMarket.mock.calls[1]?.[0].aborted).toBe(true)
 })
+
+it('publishes only the preferred display label and keeps the staff number in a native menu row', async () => {
+  const { host } = setup()
+  const accountChanged = vi.fn()
+  const account = createIntranetAccount('linux', false, { ...host, accountChanged })
+  if (!account) throw new Error('missing account')
+  const signIn = async (nickName: unknown, userName: unknown) => {
+    host.fetchImpl.mockResolvedValueOnce(Response.json({ userCode: 'AB12CD34', deviceCode: 'internal' }))
+      .mockResolvedValueOnce(Response.json({ accessToken: 'test-key', nickName, userName }))
+    await account.login('device', 'zh')
+  }
+  expect(account.displayLabel()).toBe('')
+  await signIn(' 李工 ', '00001')
+  expect(account.displayLabel()).toBe('李工')
+  expect(accountChanged).toHaveBeenCalledWith()
+  const labels = JSON.stringify(account.menu('zh').submenu)
+  expect(labels).toContain('李工')
+  expect(labels).toContain('00001')
+  expect(labels).not.toMatch(/test-key|AB12CD34|internal/)
+  await signIn('  ', ' 00002 ')
+  expect(account.displayLabel()).toBe('00002')
+  await signIn({}, 33)
+  expect(account.displayLabel()).toBe('')
+  expect(account.menu('en').label).toContain('Signed in')
+  await signIn('林工', '00003')
+  accountChanged.mockClear()
+  account.clear()
+  expect(account.displayLabel()).toBe('')
+  expect(accountChanged).toHaveBeenCalledTimes(1)
+})
+
+it('expires the restored sidebar label without polling or extending the grant on read', async () => {
+  vi.useFakeTimers()
+  try {
+    const accountChanged = vi.fn()
+    const write = vi.fn(() => true)
+    const account = createIntranetAccount('linux', false, {
+      ...setup().host, accountChanged, storage: () => ({ write, remove: () => true,
+        read: () => ({ key: 'sample', lastActive: Date.now(), grantId: 'b'.repeat(32), nickName: '王工' }) })
+    })
+    await vi.advanceTimersByTimeAsync(30 * 86400000 - 1)
+    expect(account?.displayLabel()).toBe('王工')
+    expect(accountChanged).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(accountChanged).toHaveBeenCalledTimes(1)
+    expect(account?.displayLabel()).toBe('')
+    expect(write).not.toHaveBeenCalled()
+  } finally { vi.useRealTimers() }
+})

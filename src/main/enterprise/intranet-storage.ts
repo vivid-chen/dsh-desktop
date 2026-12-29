@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { lstatSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { DEFAULT_INTRANET_ORIGIN } from '../../../packages/dsh-desktop-intranet-auth/index.mjs'
+import { DEFAULT_INTRANET_ORIGIN, readIntranetIdentity, type IntranetIdentity } from '../../../packages/dsh-desktop-intranet-auth/index.mjs'
 
 type Keyring = Pick<Electron.SafeStorage, 'isEncryptionAvailable' | 'encryptString' | 'decryptString'>
   & { getSelectedStorageBackend(): string }
-interface RecordData { key: string, lastActive: number, grantId?: string }
+interface RecordData extends IntranetIdentity { key: string, lastActive: number, grantId?: string }
 
 /** A single small encrypted record outside the Harness profile. Never start a fallback keyring. */
 export function intranetStorage(userData: string, ring: Keyring) {
@@ -27,7 +27,7 @@ export function intranetStorage(userData: string, ring: Keyring) {
         'key' in data && typeof data.key === 'string' && /^[a-zA-Z0-9._~+/-]+=*$/.test(data.key) &&
         'lastActive' in data && typeof data.lastActive === 'number' && Number.isSafeInteger(data.lastActive) &&
         data.lastActive >= 0) return {
-          key: data.key, lastActive: data.lastActive,
+          key: data.key, lastActive: data.lastActive, ...readIntranetIdentity(data),
           grantId: 'grantId' in data && typeof data.grantId === 'string' && /^[a-f0-9]{32}$/.test(data.grantId) ? data.grantId : undefined
         }
     } catch {

@@ -60,19 +60,32 @@ async function postJSON(fetchImpl, endpoint, payload, signal, polling = false) {
   return data
 }
 
-function token(data) {
-  if (typeof data?.accessToken !== 'string' || !data.accessToken.trim()) throw fail('E_NO_TOKEN', 'Missing access token')
-  return data.accessToken.trim()
+/** Pick only optional display fields from the grant or its encrypted record. */
+export function readIntranetIdentity(data) {
+  const text = value => typeof value === 'string'
+    ? value.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, '').trim().slice(0, 256) : ''
+  const nickName = text(data?.nickName)
+  const userName = text(data?.userName)
+  return { ...(nickName && { nickName }), ...(userName && { userName }) }
 }
 
-export async function exchangeCode({ origin, code, redirectUri, fetchImpl = globalThis.fetch, timeoutMs = 15_000, signal }) {
+function grant(data) {
+  if (typeof data?.accessToken !== 'string' || !data.accessToken.trim()) throw fail('E_NO_TOKEN', 'Missing access token')
+  return { agentKey: data.accessToken.trim(), ...readIntranetIdentity(data) }
+}
+
+export async function exchangeCode(options) {
+  return (await exchangeGrant(options)).agentKey
+}
+
+async function exchangeGrant({ origin, code, redirectUri, fetchImpl = globalThis.fetch, timeoutMs = 15_000, signal }) {
   const base = assertIntranetOrigin(origin)
   const port = /^http:\/\/127\.0\.0\.1:(\d+)(?:[/?#]|$)/.exec(redirectUri)?.[1]
   if (!code || !port || Number(port) < 1 || Number(port) > 65535 || !URL.canParse(redirectUri)) {
     throw fail('E_CALLBACK', 'Invalid callback')
   }
   return bounded(signal, timeoutMs, async active =>
-    token(await postJSON(fetchImpl, base + '/ai/oauth/token', { code, redirect_uri: redirectUri }, active)))
+    grant(await postJSON(fetchImpl, base + '/ai/oauth/token', { code, redirect_uri: redirectUri }, active)))
 }
 
 export async function loopbackAuth({
@@ -106,8 +119,8 @@ export async function loopbackAuth({
         else await new Promise((resolve, reject) => execFile('xdg-open', [authorizeURL], { signal: active }, err => err ? reject(err) : resolve()))
       } catch { throw fail('E_BROWSER', 'Cannot open browser') }
       const code = await callback
-      const agentKey = await exchangeCode({ origin: base, code, redirectUri, fetchImpl, signal: active })
-      return { agentKey, authorizeURL }
+      const result = await exchangeGrant({ origin: base, code, redirectUri, fetchImpl, signal: active })
+      return { ...result, authorizeURL }
     })
   } finally {
     server.close()
@@ -132,7 +145,7 @@ export async function deviceAuth({
       catch { throw fail('E_BROWSER', 'Cannot open authorization page') }
       while (!poll.aborted) {
         const data = await postJSON(fetchImpl, base + '/ai/oauth/device/token', { deviceCode: started.deviceCode }, poll, true)
-        if (data) return { agentKey: token(data), userCode: started.userCode, authorizeURL }
+        if (data) return { ...grant(data), userCode: started.userCode, authorizeURL }
         await sleep(interval, undefined, { signal: poll })
       }
       throw fail('E_CANCEL', 'Cancelled')

@@ -23,7 +23,8 @@ function setup(backend = 'gnome_libsecret') {
   const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
     if (String(input).endsWith('index.json')) return Response.json({ format: 1, plugins: [] })
     if (String(input).includes('artifacts/')) return new Response('data')
-    return Response.json({ userCode: 'AB12CD34', deviceCode: 'synthetic', accessToken: 'mock-agent' })
+    return Response.json({ userCode: 'AB12CD34', deviceCode: 'synthetic', accessToken: 'mock-agent',
+      nickName: '李工', userName: '000081' })
   })
   const storage = vi.fn(() => intranetStorage(dir, keyring))
   const host = { storage, show, fetchImpl, open: async () => {}, now: () => time }
@@ -44,17 +45,31 @@ it('preserves sealed state across a restart; startup, menu and polling never ext
   expect(files).toHaveLength(1)
   const file = join(dir, String(files[0]))
   const stored = readFileSync(file)
-  expect(stored.toString()).not.toMatch(/mock-agent|lastActive/)
+  expect(stored.toString()).not.toMatch(/mock-agent|lastActive|李工|000081/)
   if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600)
   advance(month - 1)
   const next = start()
+  expect(next.displayLabel()).toBe('李工')
+  expect(JSON.stringify(next.menu('zh').submenu)).toContain('000081')
   expect(next.menu('zh').label).toContain('已登录')
   await next.withMarket(client => client.listPlugins())
   expect(readFileSync(file)).toEqual(stored)
   advance(1)
   expect(next.menu('zh').label).toContain('未登录')
+  expect(next.displayLabel()).toBe('')
   expect(readdirSync(dir)).toEqual([])
   expect(host.show).toHaveBeenCalledTimes(2)
+})
+
+it('keeps legacy records signed in without inventing a display name or touching lastActive', () => {
+  const { start, host, advance } = setup()
+  const lastActive = host.now()
+  expect(host.storage().write({ key: 'existing', lastActive, grantId: 'a'.repeat(32) })).toBe(true)
+  const account = start()
+  advance(500)
+  expect(account.displayLabel()).toBe('')
+  expect(account.menu('en').label).toContain('Signed in')
+  expect(host.storage().read()?.lastActive).toBe(lastActive)
 })
 
 it('protects long parallel tasks across lock/background time and resets the interval when all finish', async () => {

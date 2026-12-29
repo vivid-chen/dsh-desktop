@@ -1404,6 +1404,13 @@ async function main(): Promise<void> {
     return { ok: await restartDesktop() }
   })
   intranetAccount = createIntranetAccount(process.platform, safeMode, {
+    accountChanged: () => {
+      if (mainWindow !== window || window.isDestroyed() || window.webContents.isDestroyed()) return
+      if (window.webContents.getURL().startsWith(`${SCHEME}://app/`)) {
+        try { window.webContents.send('dsh-desktop:intranet-changed') }
+        catch { /* A remounted sidebar reads the current label on subscribe. */ }
+      }
+    },
     openMarket: async (signal, access, locale) => {
       const runtime = app.getAppPath()
       const pnpm = pnpmEntryPath(runtime, existsSync)
@@ -1418,7 +1425,23 @@ async function main(): Promise<void> {
     open: url => shell.openExternal(url),
     show: options => dialog.showMessageBox(options)
   })
-  if (intranetAccount) app.once('will-quit', intranetAccount.dispose)
+  if (intranetAccount) {
+    const account = intranetAccount
+    app.once('will-quit', account.dispose)
+    ipcMain.handle('dsh-desktop:intranet-label', event => {
+      assertMain(event)
+      return account.displayLabel()
+    })
+    ipcMain.handle('dsh-desktop:intranet-menu', event => {
+      const owner = assertMain(event)
+      const { submenu } = account.menu(menuLocale)
+      if (Array.isArray(submenu)) Menu.buildFromTemplate(submenu).popup({ window: owner })
+    })
+    window.once('closed', () => {
+      ipcMain.removeHandler('dsh-desktop:intranet-label')
+      ipcMain.removeHandler('dsh-desktop:intranet-menu')
+    })
+  }
   if (backend.state.phase === 'ready') desktopHost?.attachEnterprise(process.platform, intranetAccount?.attachHost)
   ipcMain.removeHandler('desktop-titlebar:popup-menu')
   ipcMain.handle('desktop-titlebar:popup-menu', (event, name: unknown, x: unknown, y: unknown) => {

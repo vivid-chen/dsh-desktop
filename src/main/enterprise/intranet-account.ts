@@ -7,10 +7,11 @@ import { presentCatalog, queryModels } from './intranet-models'
 import { createKnowledgeClient, type KnowledgeClient } from './intranet-knowledge'
 import { requestKnowledge } from './intranet-mcp'
 import { desktopLocale } from '../../shared/desktop-locale'
-import { loopbackAuth, deviceAuth, createAuthenticatedMarket } from '../../../packages/dsh-desktop-intranet-auth/index.mjs'
+import { loopbackAuth, deviceAuth, createAuthenticatedMarket, readIntranetIdentity } from '../../../packages/dsh-desktop-intranet-auth/index.mjs'
 
 const messages = {
   zh: {
+    name: '姓名', staff: '工号',
     market: '插件市场…', marketFailed: '插件市场暂时无法打开，请稍后重试。',
     knowledge: '知识空间…', readerFailed: '知识空间无法打开，请稍后重试。',
     models: '查看企业模型…', title: '企业账号', idle: '未登录', active: '已登录', pending: '等待授权',
@@ -22,6 +23,7 @@ const messages = {
     enter: '请在打开的授权页输入此设备码，核对账号后确认。', ok: '知道了'
   },
   en: {
+    name: 'Name', staff: 'Employee ID',
     market: 'Plugin marketplace…', marketFailed: 'Cannot open the plugin marketplace. Please try again.',
     knowledge: 'Knowledge spaces…', readerFailed: 'Cannot open knowledge spaces. Please try again.',
     models: 'View enterprise models…', title: 'Enterprise account', idle: 'Signed out', active: 'Signed in', pending: 'Waiting for approval',
@@ -35,6 +37,7 @@ const messages = {
 }
 
 interface Host {
+  accountChanged?(): void
   openMarket?(signal: AbortSignal, access: <T>(use: (client: ReturnType<typeof createAuthenticatedMarket>) => Promise<T>) => Promise<T>,
     locale: string): Promise<unknown>
   openKnowledge?(client: KnowledgeClient, locale: string): Promise<unknown>
@@ -63,6 +66,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
   let syncPaused = false
   let removeFailed = false
   let key = restored?.key
+  let identity = readIntranetIdentity(restored)
   let pending = false
   let disposed = false
   let code: string | undefined
@@ -86,7 +90,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     discovery?.abort()
     discovery = undefined
     clearTimeout(deadline)
-    if (windowSession) scheduleIdle()
+    if (windowSession || host.accountChanged) scheduleIdle()
     relay?.close()
     relay = undefined
     notify(null)
@@ -94,7 +98,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
 
   function scheduleIdle() {
     clearTimeout(deadline)
-    if ((!binding && !windowSession) || !key || operations || disposed) return
+    if ((!binding && !windowSession && !host.accountChanged) || !key || operations || disposed) return
     deadline = setTimeout(() => {
       checkIdle()
       scheduleIdle()
@@ -147,6 +151,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     directory = undefined
     const previous = current
     current = key = code = undefined
+    identity = {}
     pending = false
     operations = 0
     expired = temporary = syncPaused = false
@@ -156,6 +161,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     windowSession = undefined
     previous?.abort()
     revoke()
+    if (previous) host.accountChanged?.()
   }
 
   function checkIdle() {
@@ -169,7 +175,13 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
   checkIdle()
   if (key && !grantId) {
     grantId = randomBytes(16).toString('hex')
-    syncPaused = !store?.write({ key, lastActive, grantId })
+    syncPaused = !store?.write({ key, lastActive, grantId, ...identity })
+  }
+  scheduleIdle()
+
+  function displayLabel(): string {
+    checkIdle()
+    return !disposed && key ? identity.nickName || identity.userName || '' : ''
   }
 
   function touch(initial = false) {
@@ -179,7 +191,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     if (temporary) return
     // An unavailable keyring while locked must not delete a valid saved login.
     // A new login has already removed the previous account before exchange.
-    if (store?.write({ key, lastActive, grantId })) {
+    if (store?.write({ key, lastActive, grantId, ...identity })) {
       removeFailed = syncPaused = false
     } else if (initial) temporary = true
     else syncPaused = true
@@ -208,6 +220,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
         : await deviceAuth({ ...options, onCode })
       if (current === session) {
         key = result.agentKey
+        identity = readIntranetIdentity(result)
         grantId = randomBytes(16).toString('hex')
         touch(true)
         discover()
@@ -221,6 +234,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     if (current !== session) return
     pending = false
     code = undefined
+    host.accountChanged?.()
     void host.show({ title: text.title, message: !key ? text.failed : temporary ? text.temporary : text.done,
       signal: session.signal, buttons: [text.ok] }).catch(() => { /* Window may be shutting down. */ })
   }
@@ -282,6 +296,10 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
         })
       } })
       submenu.unshift({ label: text.models, enabled: !directory, click: () => { void viewModels(locale, owner) } })
+      const { nickName, userName } = identity
+      if (nickName || userName) submenu.unshift({ type: 'separator' })
+      if (userName) submenu.unshift({ label: text.staff + '  ' + userName.replaceAll('&', '&&'), enabled: false })
+      if (nickName) submenu.unshift({ label: text.name + '  ' + nickName.replaceAll('&', '&&'), enabled: false })
       submenu.push({ label: text.logout, click: clear })
     }
     const warning = removeFailed ? text.removeFailed : temporary ? text.temporary : syncPaused ? text.paused : undefined
@@ -364,6 +382,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
 
   function dispose() {
     disposed = true
+    identity = {}
     windowSession?.abort()
     windowSession = undefined
     revoke()
@@ -373,5 +392,5 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     if (!operations) key = undefined
     if (pending || !operations) current = undefined
   }
-  return { attachHost, menu, login, clear, withAgent, withMarket, knowledge, dispose }
+  return { attachHost, menu, displayLabel, login, clear, withAgent, withMarket, knowledge, dispose }
 }

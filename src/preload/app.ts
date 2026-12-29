@@ -89,6 +89,9 @@ if (appDocument) {
 
 const desktopBridge: {
   protocolVersion: number
+  getIntranetLabel?: () => Promise<string>
+  onIntranetChange?: (listener: () => void) => () => void
+  openIntranetMenu?: () => Promise<void>
   openMobilePairing?: () => Promise<{ ok?: boolean; error?: string } | void>
   getMobileStatus?: () => Promise<{ connected?: boolean }>
   onMobileStatus?: (listener: (status: { connected: boolean }) => void) => () => void
@@ -155,6 +158,18 @@ if (appDocument) {
   desktopBridge.acknowledgeRepairDraft = (sessionId, token) => ipcRenderer.invoke(DESKTOP_IPC.repairDraftAck, sessionId, token) as Promise<{ ok: boolean }>
 }
 if (appDocument && !isSafeModeRenderer(process.argv)) {
+  if (process.platform === 'linux' && process.isMainFrame) {
+    desktopBridge.getIntranetLabel = async () => {
+      const value: unknown = await ipcRenderer.invoke('dsh-desktop:intranet-label')
+      return typeof value === 'string' ? value : ''
+    }
+    desktopBridge.onIntranetChange = listener => {
+      const receive = () => listener()
+      ipcRenderer.on('dsh-desktop:intranet-changed', receive)
+      return () => { ipcRenderer.removeListener('dsh-desktop:intranet-changed', receive) }
+    }
+    desktopBridge.openIntranetMenu = async () => { await ipcRenderer.invoke('dsh-desktop:intranet-menu') }
+  }
   desktopBridge.openMobilePairing = () => ipcRenderer.invoke(DESKTOP_IPC.mobileOpen) as Promise<{ ok?: boolean; error?: string } | void>
   desktopBridge.getMobileStatus = () => ipcRenderer.invoke(DESKTOP_IPC.mobileStatus) as Promise<{ connected?: boolean }>
   desktopBridge.onMobileStatus = listener => {

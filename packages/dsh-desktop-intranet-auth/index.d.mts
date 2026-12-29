@@ -4,7 +4,9 @@ interface Options {
   timeoutMs?: number
   signal?: AbortSignal
 }
-type Result = { agentKey: string, authorizeURL: string }
+export interface IntranetIdentity { nickName?: string, userName?: string }
+export function readIntranetIdentity(data: unknown): IntranetIdentity
+type Result = IntranetIdentity & { agentKey: string, authorizeURL: string }
 export const DEFAULT_INTRANET_ORIGIN: string
 export function assertIntranetOrigin(raw: string): string
 export function exchangeCode(options: Options & { code: string, redirectUri: string }): Promise<string>
