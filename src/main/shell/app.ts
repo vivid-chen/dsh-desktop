@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, protocol, session, shell, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, protocol, safeStorage, session, shell, Tray, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron'
 import { DesktopStorageManager } from '../profile/desktop-storage'
 import { prepareDesktopProfileForHost } from './profile-startup'
 import { ShellProfileMaintenance } from './profile-maintenance'
@@ -43,6 +43,7 @@ import { updateText } from '../../shared/desktop-update-messages'
 import { desktopDailyText } from '../../shared/desktop-daily-messages'
 import { desktopMenuMessages } from './menu-messages'
 import { usesDesktopCaption, type DesktopMenuCommand } from '../../shared/desktop-menu'
+import { intranetStorage } from '../enterprise/intranet-storage'
 import { createIntranetAccount } from '../enterprise/intranet-account'
 import { parseWindowsMenuRequest, windowsMenuTemplate } from '../windows-menu'
 import { applyMacosWindowBackdrop } from '../macos-window-backdrop'
@@ -1398,6 +1399,7 @@ async function main(): Promise<void> {
     return { ok: await restartDesktop() }
   })
   const intranetAccount = createIntranetAccount(process.platform, safeMode, {
+    storage: () => intranetStorage(app.getPath('userData'), safeStorage),
     open: url => shell.openExternal(url),
     show: options => dialog.showMessageBox(options)
   })

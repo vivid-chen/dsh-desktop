@@ -1,4 +1,5 @@
 import type { MenuItemConstructorOptions, MessageBoxOptions } from 'electron'
+import type { intranetStorage } from './intranet-storage'
 import { desktopLocale } from '../../shared/desktop-locale'
 import { loopbackAuth, deviceAuth, createAuthenticatedMarket } from '../../../packages/dsh-desktop-intranet-auth/index.mjs'
 
@@ -6,14 +7,18 @@ const messages = {
   zh: {
     title: '企业账号', idle: '未登录', active: '已登录', pending: '等待授权',
     browser: '在浏览器登录…', device: '使用设备码登录…', cancel: '取消登录', hide: '后台等待',
-    switch: '切换账号…', logout: '退出本机账号', done: '企业账号已登录，本次应用退出后需重新登录。',
+    switch: '切换账号…', logout: '退出本机账号', done: '已登录。连续 30 天未使用企业账号时需重新登录。',
+    paused: '安全存储暂不可用，解锁后下次使用时重试', removeFailed: '未能清除本机记录，请检查应用目录写权限',
+    temporary: '无法安全保存，登录仅本次运行有效。', expired: '已闲置 30 天，请重新登录',
     failed: '登录未完成。请检查内网连接，或改用设备码登录。',
     enter: '请在打开的授权页输入此设备码，核对账号后确认。', ok: '知道了'
   },
   en: {
     title: 'Enterprise account', idle: 'Signed out', active: 'Signed in', pending: 'Waiting for approval',
     browser: 'Sign in with browser…', device: 'Sign in with device code…', cancel: 'Cancel sign-in', hide: 'Wait in background',
-    switch: 'Switch account…', logout: 'Sign out locally', done: 'Signed in for this app session.',
+    switch: 'Switch account…', logout: 'Sign out locally', done: 'Signed in. Sign in again after 30 days of inactivity.',
+    paused: 'Secure storage paused. Retry on next use after unlocking.', removeFailed: 'Could not clear saved login. Check app directory permissions.',
+    temporary: 'Secure storage unavailable. Signed in for this session only.', expired: 'Inactive for 30 days. Sign in again',
     failed: 'Sign-in failed. Check the intranet connection or try a device code.',
     enter: 'Enter this code on the authorization page. Check the account before approving.', ok: 'OK'
   }
@@ -23,6 +28,8 @@ interface Host {
   open(url: string): Promise<void>
   show(options: MessageBoxOptions): Promise<{ response: number }>
   fetchImpl?: typeof fetch
+  storage?(): ReturnType<typeof intranetStorage>
+  now?(): number
 }
 
 const copy = (locale: string) => messages[desktopLocale(locale) === 'zh' ? 'zh' : 'en']
@@ -30,19 +37,53 @@ const copy = (locale: string) => messages[desktopLocale(locale) === 'zh' ? 'zh' 
 /** One main-process lifetime. No renderer or profile ever receives this session. */
 export function createIntranetAccount(platform: string, safeMode: boolean, host: Host) {
   if (platform !== 'linux' || safeMode) return undefined
-  let current: AbortController | undefined
-  let key: string | undefined
+  const store = host.storage?.()
+  const now = host.now ?? Date.now
+  const restored = store?.read()
+  let current = restored ? new AbortController() : undefined
+  let lastActive = restored?.lastActive ?? 0
+  let operations = 0
+  let expired = false
+  let temporary = false
+  let syncPaused = false
+  let removeFailed = false
+  let key = restored?.key
   let pending = false
   let disposed = false
   let code: string | undefined
 
   function clear() {
+    if (disposed) return
     const previous = current
     current = key = code = undefined
     pending = false
+    operations = 0
+    expired = temporary = syncPaused = false
+    removeFailed = store?.remove() === false
     previous?.abort()
   }
 
+  function checkIdle() {
+    if (!key || operations > 0 || disposed) return
+    const elapsed = now() - lastActive
+    if (elapsed < 0 || elapsed >= 30 * 24 * 60 * 60 * 1000) {
+      clear()
+      expired = true
+    }
+  }
+  checkIdle()
+
+  function touch(initial = false) {
+    if (!key || disposed) return
+    lastActive = now()
+    if (temporary) return
+    // An unavailable keyring while locked must not delete a valid saved login.
+    // A new login has already removed the previous account before exchange.
+    if (store?.write({ key, lastActive })) {
+      removeFailed = syncPaused = false
+    } else if (initial) temporary = true
+    else syncPaused = true
+  }
   async function login(mode: 'browser' | 'device', locale: string) {
     if (disposed || pending) return
     clear()
@@ -65,7 +106,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
       const result = mode === 'browser'
         ? await loopbackAuth({ ...options, openBrowser: url => host.open(url) })
         : await deviceAuth({ ...options, onCode })
-      if (current === session) key = result.agentKey
+      if (current === session) { key = result.agentKey; touch(true) }
     } catch {
       // All failures use the same localized message. Do not forward native errors.
       if (current !== session) return
@@ -75,13 +116,14 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     if (current !== session) return
     pending = false
     code = undefined
-    void host.show({ title: text.title, message: key ? text.done : text.failed,
+    void host.show({ title: text.title, message: !key ? text.failed : temporary ? text.temporary : text.done,
       signal: session.signal, buttons: [text.ok] }).catch(() => { /* Window may be shutting down. */ })
   }
 
   function menu(locale: string): MenuItemConstructorOptions {
     const text = copy(locale)
-    const state = key ? text.active : pending ? text.pending : text.idle
+    checkIdle()
+    const state = key ? text.active : pending ? text.pending : expired ? text.idle + ' · ' + text.expired : text.idle
     const submenu: MenuItemConstructorOptions[] = pending
       ? [{ label: text.cancel, click: clear }]
       : [
@@ -89,27 +131,69 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
           { label: text.device, click: () => { void login('device', locale) } }
         ]
     if (key) submenu.push({ label: text.logout, click: clear })
-    return { label: [text.title, state, code].filter(Boolean).join(' · '), submenu }
+    const warning = removeFailed ? text.removeFailed : temporary ? text.temporary : syncPaused ? text.paused : undefined
+    return { label: [text.title, state, code, warning].filter(Boolean).join(' · '), submenu }
   }
 
-  async function withAgent<T>(use: (credential: string, signal: AbortSignal) => Promise<T>) {
+  // Only explicit operations count as activity. A consumer may flag a verified
+  // credential rejection; do not infer one from an arbitrary thrown error.
+  async function withAgent<T>(use: (credential: string, signal: AbortSignal, invalidate: () => void) => Promise<T>) {
+    checkIdle()
     const session = current
-    if (!key || !session) throw new Error('Enterprise sign-in required')
-    let result: T
-    try { result = await use(key, session.signal) }
-    catch { throw new Error('Enterprise request failed') }
-    if (current !== session) throw new Error('Enterprise session changed')
-    return result
+    if (disposed || !key || !session) throw new Error('Enterprise sign-in required')
+    if (++operations === 1) touch()
+    try {
+      const result = await use(key, session.signal, () => { if (current === session) clear() })
+      if (current !== session) throw new Error('Enterprise session changed')
+      return result
+    } catch {
+      throw new Error('Enterprise request failed')
+    } finally {
+      if (current === session && --operations === 0) {
+        if (disposed) key = undefined
+        else touch()
+      }
+    }
   }
-  function withMarket<T>(use: (client: ReturnType<typeof createAuthenticatedMarket>) => Promise<T>) {
-    return withAgent((agentKey, signal) => use(createAuthenticatedMarket({
-      agentKey,
-      fetchImpl: (url, options) => {
+
+  async function withMarket<T>(use: (client: ReturnType<typeof createAuthenticatedMarket>) => Promise<T>) {
+    checkIdle()
+    const session = current
+    if (disposed || !key || !session) throw new Error('Enterprise sign-in required')
+    const market = createAuthenticatedMarket({
+      agentKey: key,
+      fetchImpl: async (url, options) => {
+        const { signal } = session
         signal.throwIfAborted()
         const signals = options?.signal ? [signal, options.signal] : [signal]
-        return (host.fetchImpl ?? fetch)(url, { ...options, signal: AbortSignal.any(signals), redirect: 'error' })
+        const response = await (host.fetchImpl ?? fetch)(url, { ...options, signal: AbortSignal.any(signals), redirect: 'error' })
+        if (response.status === 401 && current === session && new Headers(options?.headers).has('Authorization')) clear()
+        return response
       }
-    })))
+    })
+    function validate() {
+      checkIdle()
+      if (disposed || current !== session) throw new Error('Enterprise session changed')
+    }
+    try {
+      const result = await use({
+        baseUrl: market.baseUrl,
+        listPlugins: async () => { validate(); return market.listPlugins() },
+        downloadArtifact: async (name, version) => {
+          validate()
+          return withAgent(() => market.downloadArtifact(name, version))
+        }
+      })
+      if (current !== session) throw new Error('Enterprise session changed')
+      return result
+    } catch { throw new Error('Enterprise request failed') }
   }
-  return { menu, login, clear, withAgent, withMarket, dispose() { disposed = true; clear() } }
+
+  function dispose() {
+    disposed = true
+    if (pending) current?.abort()
+    if (!operations) key = undefined
+    if (pending || !operations) current = undefined
+  }
+  return { menu, login, clear, withAgent, withMarket, dispose }
 }
