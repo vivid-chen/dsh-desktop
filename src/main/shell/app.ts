@@ -943,6 +943,7 @@ async function main(): Promise<void> {
   })
   activeOperationJournal = operationJournal
   let desktopHost: DesktopHostProcess | undefined
+  let intranetAccount: ReturnType<typeof createIntranetAccount>
   let hostEnvironment: NodeJS.ProcessEnv = process.env
   const harnessRestarts = new HarnessRestartSessions()
   let backend!: DesktopBackendController<{ start: () => Promise<void>, stop: () => Promise<void> }>
@@ -1048,6 +1049,7 @@ async function main(): Promise<void> {
   }, state => {
     retainDesktopBoot(bootSession, state.phase)
     if (state.phase === 'ready') {
+      desktopHost?.attachEnterprise(process.platform, intranetAccount?.attachHost)
       crashUpload.hostReady()
       harnessLog.note('[desktop] Harness is ready')
     }
@@ -1398,12 +1400,13 @@ async function main(): Promise<void> {
     assertMain(event)
     return { ok: await restartDesktop() }
   })
-  const intranetAccount = createIntranetAccount(process.platform, safeMode, {
+  intranetAccount = createIntranetAccount(process.platform, safeMode, {
     storage: () => intranetStorage(app.getPath('userData'), safeStorage),
     open: url => shell.openExternal(url),
     show: options => dialog.showMessageBox(options)
   })
   if (intranetAccount) app.once('will-quit', intranetAccount.dispose)
+  if (backend.state.phase === 'ready') desktopHost?.attachEnterprise(process.platform, intranetAccount?.attachHost)
   ipcMain.removeHandler('desktop-titlebar:popup-menu')
   ipcMain.handle('desktop-titlebar:popup-menu', (event, name: unknown, x: unknown, y: unknown) => {
     const owner = assertMain(event)

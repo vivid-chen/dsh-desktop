@@ -1,0 +1,8 @@
+diff --git a/node_modules/@deepseek-ai/dsh-agent-default-model/lib/index.js b/node_modules/@deepseek-ai/dsh-agent-default-model/lib/index.js
+--- a/node_modules/@deepseek-ai/dsh-agent-default-model/lib/index.js
++++ b/node_modules/@deepseek-ai/dsh-agent-default-model/lib/index.js
+@@ -53,1 +53,3 @@ var AgentDefaultModelConfig = class extends Service {
+-	async saveSelection(next) {
++	get desktopSessionOnlyVersion() { return 1; }
++	async saveSelection(next) {
++		if (/^cssrc-enterprise-[0-9a-f]{32}$/.test(next.provider)) return;

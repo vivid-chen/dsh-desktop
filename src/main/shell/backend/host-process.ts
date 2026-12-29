@@ -8,6 +8,7 @@ import {
 } from 'dsh-desktop-market-installer/windows-hide-console'
 import { desktopNodeEnvironment } from './node-environment'
 import { DesktopParentAuthentication } from './parent-authentication'
+import type { EnterpriseModelRouteMessage } from '../../../shared/intranet-model-route'
 
 interface ReadyEvent {
   readonly type: 'ready'
@@ -180,6 +181,32 @@ export class DesktopHostProcess {
 
   constructor(private readonly options: DesktopHostProcessOptions) {}
 
+  private releaseEnterprise?: () => void
+
+  attachEnterprise(platform: string, attach?: (send: (route: EnterpriseModelRouteMessage) => void) => () => void): void {
+    const child = this.child
+    if (platform !== 'linux' || this.options.profile !== 'desktop' || !attach || this.releaseEnterprise ||
+        !this.ready || this.stopping || this.failureReported || !child?.connected) return
+    let release: (() => void) | undefined
+    const owner = () => release?.()
+    this.releaseEnterprise = owner
+    const lost = () => { if (this.releaseEnterprise === owner) this.detachEnterprise() }
+    try {
+      release = attach(route => {
+        if (this.releaseEnterprise !== owner || this.child !== child || !child.connected ||
+            !this.ready || this.stopping || this.failureReported) return
+        try { child.send(route, error => { if (error) lost() }) } catch { lost() }
+      })
+      if (this.releaseEnterprise !== owner) release()
+    } catch { lost() }
+  }
+
+  detachEnterprise(): void {
+    const release = this.releaseEnterprise
+    this.releaseEnterprise = undefined
+    release?.()
+  }
+
   async start(): Promise<DesktopHostReady> {
     if (this.child !== undefined) return this.readyPromise
     // argv[4] is exposed as DSH_PRIMARY_RUNTIME before profile evaluation.
@@ -230,6 +257,7 @@ export class DesktopHostProcess {
       // time out and prevents restart even after SIGKILL. Process lifetime ends
       // at `exit`; pipe cleanup is not proof that the old Host is still alive.
       child.once('exit', (code, signal) => {
+        this.detachEnterprise()
         try {
           this.options.onProcessExit?.(code, signal)
         } catch (error) {
@@ -291,6 +319,7 @@ export class DesktopHostProcess {
     const child = this.child
     if (child === undefined) return
     this.stopping = true
+    this.detachEnterprise()
     this.options.onPlatformSession?.(null)
     if (child.connected) child.send({ type: 'shutdown' }, error => { if (error !== null) this.fail(error) })
     const exited = this.exitPromise ?? Promise.resolve()
@@ -404,6 +433,7 @@ export class DesktopHostProcess {
   private fail(error: Error): void {
     clearTimeout(this.startupTimer)
     this.ready = false
+    this.detachEnterprise()
     if (this.runId !== undefined) Object.assign(error, { hostRunId: this.runId })
     this.options.onPlatformSession?.(null)
     this.readyReject(error)

@@ -9,6 +9,7 @@
       "upstream": ["apps/desktop/src/main.ts"],
       "divergences": [
         "数据目录是 userData/harness，不用 ~/.dsh",
+        "Linux 企业账号和已认证宿主均就绪时连接企业模型，兼容先后顺序和宿主重启",
         "Linux 普通模式标题栏菜单提供内网企业登录与设备码，主进程使用系统密钥环维护 30 天空闲登录，不可用时仅本次有效",
         "不接入官方强制更新、欢迎窗、托盘和官方更新；启动页用现有鲸鱼页 splash.html",
         "最小壳只接启动、协议、窗口安全和后端生命周期",
@@ -50,6 +51,7 @@
       "upstream": ["apps/desktop/src/host-process.ts"],
       "divergences": [
         "启动 Host 时设置 DSH_HOME",
+        "企业模型路由只经私有子进程通道单向传入，停止、失联或退出时解绑原实例",
         "Host 入口是本仓库构建的 host.js，启动参数用对象",
         "新壳继续用 ELECTRON_RUN_AS_NODE。旧壳的 macOS UtilityProcess 保留，这次没有做隐私权限实测",
         "不把 Host 标准输出接到父进程，认证 URL 先去掉 token 再留在失败诊断里",
@@ -115,6 +117,7 @@
       "upstream": ["apps/desktop-host/src/index.ts"],
       "divergences": [
         "profile 名读取 DSH_DESKTOP_PROFILE，缺省 desktop",
+        "Linux desktop 使用主进程授予的短期企业模型路由，其他模式不注册",
         "Host 在首次读取 Profile 前持有进程生命周期 lease，与多 Profile 清理、增量维修及 desktop 启动投影互斥；发现未完成安装标记时拒绝启动",
         "不安装官方更新任务、文件拖放和 Platform 会话发布。Office 引擎解析仍在进入 profile 之前注册；DSH_PRIMARY_RUNTIME 在 profile 求值前写入",
         "启动后订阅插件操作事件，经 IPC 交给壳",
@@ -257,6 +260,7 @@
       "sourceCommit": "841f76d3c51966375ebed9b25512ebce4ac02079",
       "sourceDshVersion": "0.2.3-alpha.3",
       "divergences": [
+        "在支持会话专用默认值保护的宿主注册企业模型，使用 piAiProviders 和请求头扩展",
         "认证 provider 注册和 Context 版本敏感调用集中在适配边界；原有文件拖放、诊断适配继续保留"
       ],
       "splitUpstream": ["packages/host/authentication-desktop/src/index.ts"]

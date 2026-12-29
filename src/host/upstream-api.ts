@@ -1,5 +1,8 @@
 /** Version-sensitive Harness calls used by the desktop host. */
 import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-llm-pi-ai'
+import type {} from '@deepseek-ai/dsh-agent-default-model'
+import type { createIntranetRoutes } from './intranet-model-route'
 import { acceptsDesktopCookie } from './authentication-provider'
 import type { QuitInspectionHost } from './quit-inspection'
 import type {} from '@deepseek-ai/dsh-agent'
@@ -27,6 +30,33 @@ export function runHostProfile(
       installationPlugins: readInstallationPlugins(runtimeDir, options.profile === SAFE_MODE_PROFILE)
     }
   })
+}
+
+/** Keep 0.3.0-rc.2 provider and header contracts isolated here. Stock Hosts keep their normal defaults. */
+export async function installEnterpriseModels(ctx: Context, routes: ReturnType<typeof createIntranetRoutes>) {
+  if (!routes.enabled) return
+  await ctx.plugin({
+    name: 'desktop-enterprise-models',
+    inject: ['llm', 'piAiProviders', 'agentDefaultModel'],
+    apply(scope: Context) {
+      if (Reflect.get(scope.agentDefaultModel, 'desktopSessionOnlyVersion') !== 1) return
+      scope.on('llm-pi-ai/request-headers', (request, _headers, next) => {
+        const headers = next()
+        routes.authorize(request, headers)
+        return headers
+      })
+      scope.effect(() => routes.connect((provider, baseURL, models) => {
+        if (scope.llm.listProviders().some(item => item.id === provider)) throw new Error('Provider conflict')
+        return scope.piAiProviders.register(provider, {
+          displayName: '企业模型',
+          api: 'openai-completions',
+          baseURL,
+          models: models.map(id => ({ id })),
+          retryPolicy: { mode: 'normal', maxRetries: 0 }
+        })
+      }))
+    }
+  }).await()
 }
 
 /** Register the private credential with Authentication and collect owner boot data. */

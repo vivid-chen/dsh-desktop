@@ -4,7 +4,8 @@ import { withHostProfileUse } from './profile-use'
 import type { PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
 import { localDragResource } from './file-drag'
 import { installOperationDiagnostics } from './operation-diagnostics'
-import { authenticateDesktopHost, enabledPluginIds, pluginOperationHost, quitInspectionHost, runHostProfile } from './upstream-api'
+import { authenticateDesktopHost, enabledPluginIds, installEnterpriseModels, pluginOperationHost, quitInspectionHost, runHostProfile } from './upstream-api'
+import { createIntranetRoutes } from './intranet-model-route'
 import { delimiter, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { registerOfficeEngineResolution } from '../../build/office-engine-resolution.mjs'
@@ -79,11 +80,14 @@ async function main(): Promise<void> {
   let stopping: Promise<void> | undefined
   let inspectQuit: (() => Promise<DesktopQuitInspection>) | undefined
   const dragReads = new Map<number, AbortController>()
+  const enterprise = createIntranetRoutes(process.platform, profileName())
+  const canPublish = (): boolean => stopping === undefined && process.connected && !authentication.signal.aborted
   const dragTasks = new Set<Promise<void>>()
   const send = (message: object): Promise<void> => new Promise((resolve, reject) => {
     sendIpc(message, error => { if (error === null) resolve(); else reject(error) })
   })
   const stop = (): Promise<void> => stopping ??= (async () => {
+    enterprise.close()
     for (const abort of dragReads.values()) abort.abort()
     await Promise.allSettled(dragTasks)
     const running = await application.catch(() => undefined)
@@ -94,6 +98,10 @@ async function main(): Promise<void> {
   })()
   process.on('message', (message: unknown) => {
     if (typeof message !== 'object' || message === null || !('type' in message)) return
+    if (message.type === 'enterprise-model-route') {
+      if (canPublish()) enterprise.receive(message)
+      return
+    }
     if (message.type === 'shutdown') {
       void stop()
       return
@@ -153,7 +161,6 @@ async function main(): Promise<void> {
   process.once('disconnect', () => { void stop() })
   const { ctx } = await application
   inspectQuit = installDesktopQuitInspection(quitInspectionHost(ctx))
-  const canPublish = (): boolean => stopping === undefined && process.connected && !authentication.signal.aborted
   if (!canPublish()) return
   ctx.effect(() => () => {
     authentication.signal.removeEventListener('abort', onAuthenticationEnd)
@@ -163,6 +170,9 @@ async function main(): Promise<void> {
     await send({ type: 'plugin-operation', record })
   }, 32, runId)
   const injections = await authenticateDesktopHost(ctx, secret)
+  if (canPublish()) await installEnterpriseModels(ctx, enterprise).catch(() => {
+    console.warn('Enterprise model registration unavailable')
+  })
   if (!canPublish()) return
   const url = `${ctx.webServer.protocol}//127.0.0.1:${String(ctx.webServer.port)}/`
   const enabledPlugins = await enabledPluginIds(ctx)
