@@ -5,7 +5,7 @@ import { DEFAULT_INTRANET_ORIGIN } from '../../../packages/dsh-desktop-intranet-
 
 type Keyring = Pick<Electron.SafeStorage, 'isEncryptionAvailable' | 'encryptString' | 'decryptString'>
   & { getSelectedStorageBackend(): string }
-interface RecordData { key: string, lastActive: number }
+interface RecordData { key: string, lastActive: number, grantId?: string }
 
 /** A single small encrypted record outside the Harness profile. Never start a fallback keyring. */
 export function intranetStorage(userData: string, ring: Keyring) {
@@ -26,7 +26,10 @@ export function intranetStorage(userData: string, ring: Keyring) {
       if (data && typeof data === 'object' && 'origin' in data && data.origin === DEFAULT_INTRANET_ORIGIN &&
         'key' in data && typeof data.key === 'string' && /^[a-zA-Z0-9._~+/-]+=*$/.test(data.key) &&
         'lastActive' in data && typeof data.lastActive === 'number' && Number.isSafeInteger(data.lastActive) &&
-        data.lastActive >= 0) return { key: data.key, lastActive: data.lastActive }
+        data.lastActive >= 0) return {
+          key: data.key, lastActive: data.lastActive,
+          grantId: 'grantId' in data && typeof data.grantId === 'string' && /^[a-f0-9]{32}$/.test(data.grantId) ? data.grantId : undefined
+        }
     } catch {
       // Missing file, damaged cache or locked keyring: do not interrupt startup.
     }

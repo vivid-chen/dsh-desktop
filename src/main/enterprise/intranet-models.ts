@@ -1,7 +1,9 @@
+import { isEnterpriseModelId } from '../../shared/intranet-model-route'
 import type { MessageBoxOptions } from 'electron'
 import { desktopLocale } from '../../shared/desktop-locale'
 
-const endpoint = 'https://192.168.6.67/v1/models'
+export const enterpriseGateway = 'https://192.168.6.67/v1'
+const endpoint = enterpriseGateway + '/models'
 const maxBytes = 512 * 1024
 const maxModels = 100
 const pageSize = 10
@@ -28,8 +30,7 @@ async function decode(response: Response, credential: string): Promise<Catalog> 
     const ids = new Set<string>()
     for (const row of payload.data) {
       const id: unknown = row?.id
-      if (typeof id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,127}$/.test(id) ||
-          id.includes(credential) || /^sk-/i.test(id)) continue
+      if (!isEnterpriseModelId(id) || id.includes(credential)) continue
       if (ids.size === maxModels && !ids.has(id)) return { kind: 'ready', ids: [...ids], truncated: true }
       ids.add(id)
     }

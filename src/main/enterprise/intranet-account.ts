@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto'
+import type { EnterpriseModelRouteMessage } from '../../shared/intranet-model-route'
+import { startRelay } from './intranet-relay'
 import type { MenuItemConstructorOptions, MessageBoxOptions } from 'electron'
 import type { intranetStorage } from './intranet-storage'
 import { presentCatalog, queryModels } from './intranet-models'
@@ -54,6 +57,79 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
   let disposed = false
   let code: string | undefined
 
+  type Publish = (event: EnterpriseModelRouteMessage) => void
+  let binding: { publish: Publish } | undefined
+  let relay: Awaited<ReturnType<typeof startRelay>> | undefined
+  let discovery: AbortController | undefined
+  let revision = 0
+  let version = 0
+  let grantId = restored?.grantId
+  let deadline: NodeJS.Timeout | undefined
+
+  function notify(route: EnterpriseModelRouteMessage['route']) {
+    try { binding?.publish({ type: 'enterprise-model-route', revision: ++revision, route }) }
+    catch { relay?.close(); relay = undefined }
+  }
+
+  function revoke() {
+    version++
+    discovery?.abort()
+    discovery = undefined
+    clearTimeout(deadline)
+    relay?.close()
+    relay = undefined
+    notify(null)
+  }
+
+  function scheduleIdle() {
+    clearTimeout(deadline)
+    if (!binding || !key || operations || disposed) return
+    deadline = setTimeout(() => {
+      checkIdle()
+      scheduleIdle()
+    }, Math.min(2147483647, Math.max(1, lastActive + 30 * 86400000 - now())))
+    deadline.unref()
+  }
+
+  async function applyCatalog(result: Awaited<ReturnType<typeof queryModels>>, serial: number) {
+    checkIdle()
+    if (!binding || serial !== version || !key || !grantId || disposed) return
+    if (result.kind === 'expired') return clear()
+    if (result.kind === 'empty' || result.kind === 'denied') return revoke()
+    if (result.kind !== 'ready') return
+    try {
+      const service = relay ?? await startRelay(grantId, withAgent, host.fetchImpl)
+      checkIdle()
+      if (serial !== version) return service.close()
+      relay = service
+      scheduleIdle()
+      notify(service.update(result.ids))
+    } catch { /* Local transport unavailable. The native catalog still works. */ }
+  }
+
+  function discover() {
+    checkIdle()
+    if (!binding || !key || disposed) return
+    scheduleIdle()
+    const request = discovery = new AbortController()
+    const serial = ++version
+    void queryModels(key, request.signal, host.fetchImpl).then(result => applyCatalog(result, serial))
+      .catch(() => { /* Retry only through the native menu. */ })
+  }
+
+  function attachHost(publish: Publish) {
+    if (disposed) return () => {}
+    if (binding) revoke()
+    const owner = binding = { publish }
+    notify(null)
+    discover()
+    return () => {
+      if (binding !== owner) return
+      revoke()
+      binding = undefined
+    }
+  }
+
   function clear() {
     if (disposed) return
     directory?.abort()
@@ -64,7 +140,9 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     operations = 0
     expired = temporary = syncPaused = false
     removeFailed = store?.remove() === false
+    grantId = undefined
     previous?.abort()
+    revoke()
   }
 
   function checkIdle() {
@@ -76,14 +154,19 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     }
   }
   checkIdle()
+  if (key && !grantId) {
+    grantId = randomBytes(16).toString('hex')
+    syncPaused = !store?.write({ key, lastActive, grantId })
+  }
 
   function touch(initial = false) {
     if (!key || disposed) return
     lastActive = now()
+    scheduleIdle()
     if (temporary) return
     // An unavailable keyring while locked must not delete a valid saved login.
     // A new login has already removed the previous account before exchange.
-    if (store?.write({ key, lastActive })) {
+    if (store?.write({ key, lastActive, grantId })) {
       removeFailed = syncPaused = false
     } else if (initial) temporary = true
     else syncPaused = true
@@ -110,7 +193,12 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
       const result = mode === 'browser'
         ? await loopbackAuth({ ...options, openBrowser: url => host.open(url) })
         : await deviceAuth({ ...options, onCode })
-      if (current === session) { key = result.agentKey; touch(true) }
+      if (current === session) {
+        key = result.agentKey
+        grantId = randomBytes(16).toString('hex')
+        touch(true)
+        discover()
+      }
     } catch {
       // All failures use the same localized message. Do not forward native errors.
       if (current !== session) return
@@ -130,6 +218,8 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     const request = directory = new AbortController()
     try {
       while (!request.signal.aborted && current === owner) {
+        discovery?.abort()
+        const serial = ++version
         const result = await withAgent((token, session) =>
           queryModels(token, AbortSignal.any([request.signal, session]), host.fetchImpl))
         if (disposed || request.signal.aborted || current !== owner) return
@@ -137,7 +227,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
           directory = undefined
           clear()
           directory = request
-        }
+        } else void applyCatalog(result, serial)
         if (!await presentCatalog(locale, result, request.signal, options => host.show(options))) return
       }
     } catch {
@@ -222,10 +312,12 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
 
   function dispose() {
     disposed = true
+    revoke()
+    binding = undefined
     directory?.abort()
     if (pending) current?.abort()
     if (!operations) key = undefined
     if (pending || !operations) current = undefined
   }
-  return { menu, login, clear, withAgent, withMarket, dispose }
+  return { attachHost, menu, login, clear, withAgent, withMarket, dispose }
 }
