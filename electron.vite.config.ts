@@ -30,7 +30,8 @@ export default defineConfig({
       rollupOptions: {
         input: {
           app: resolve('src/preload/app.ts'),
-          knowledge: resolve('src/preload/knowledge.ts')
+          knowledge: resolve('src/preload/knowledge.ts'),
+          market: resolve('src/preload/market.ts')
         },
         output: {
           format: 'cjs',

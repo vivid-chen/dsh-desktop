@@ -492,6 +492,10 @@
         "to": "knowledge.html"
       },
       {
+        "from": "build/market.html",
+        "to": "market.html"
+      },
+      {
         "from": "build/web-import.html",
         "to": "web-import.html"
       },

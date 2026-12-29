@@ -79,6 +79,8 @@ import {
 } from './mobile-pairing'
 import { presentMobilePairing } from './mobile-window'
 import { presentKnowledge } from './knowledge-window'
+import { presentMarket } from './market-window'
+import { installedDshEntryPath } from './upstream-api'
 import { DESKTOP_PROFILE } from './safe-mode-page'
 import { isStartupRecoveryPageUrl, loadStartupRecoveryPlan, readStartupRecoveryNavigation, recordStartupRepairRound, startupRecoveryTargets } from './startup-recovery'
 import { runStartupRecovery } from './startup-recovery-session'
@@ -1402,6 +1404,15 @@ async function main(): Promise<void> {
     return { ok: await restartDesktop() }
   })
   intranetAccount = createIntranetAccount(process.platform, safeMode, {
+    openMarket: async (signal, access, locale) => {
+      const runtime = app.getAppPath()
+      const pnpm = pnpmEntryPath(runtime, existsSync)
+      if (!pnpm) throw new Error('Bundled pnpm unavailable')
+      return presentMarket(signal, access, {
+        dshHome, pnpmEntryPath: pnpm, nodeExecutablePath: electronNodeExecutable(process.execPath),
+        dshEntryPath: installedDshEntryPath(runtime)
+      }, locale, packagedPagePath('market.html'), window)
+    },
     openKnowledge: (client, locale) => presentKnowledge(client, locale, packagedPagePath('knowledge.html'), window),
     storage: () => intranetStorage(app.getPath('userData'), safeStorage),
     open: url => shell.openExternal(url),

@@ -180,3 +180,28 @@ it('opens the reader only from a current signed-in menu and retires stale menu a
   account.clear()
   expect(action()).toBeUndefined()
 })
+
+it('limits the marketplace menu and its lifetime to the current enterprise login', async () => {
+  const openMarket = vi.fn(async (_signal: AbortSignal, _access: unknown, _locale: string) => {})
+  const account = createIntranetAccount('linux', false, { ...setup().host, openMarket })
+  if (!account) throw new Error('account unavailable')
+  const item = (lang: string) => {
+    const menu = account.menu(lang).submenu
+    return Array.isArray(menu) ? menu.find(row => row.label === (lang === 'zh' ? '插件市场…' : 'Plugin marketplace…')) : undefined
+  }
+  expect(item('zh')).toBeUndefined()
+  await account.login('device', 'zh')
+  const old = item('zh')?.click
+  if (!old) throw new Error('market entry missing')
+  Reflect.apply(old, undefined, [])
+  expect(openMarket).toHaveBeenCalledWith(expect.any(AbortSignal), account.withMarket, 'zh')
+  await account.login('device', 'en')
+  expect(openMarket.mock.calls[0]?.[0].aborted).toBe(true)
+  Reflect.apply(old, undefined, [])
+  expect(openMarket).toHaveBeenCalledTimes(1)
+  const active = item('en')?.click
+  if (!active) throw new Error('new entry missing')
+  Reflect.apply(active, undefined, [])
+  account.dispose()
+  expect(openMarket.mock.calls[1]?.[0].aborted).toBe(true)
+})

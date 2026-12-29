@@ -11,6 +11,7 @@ import { loopbackAuth, deviceAuth, createAuthenticatedMarket } from '../../../pa
 
 const messages = {
   zh: {
+    market: '插件市场…', marketFailed: '插件市场暂时无法打开，请稍后重试。',
     knowledge: '知识空间…', readerFailed: '知识空间无法打开，请稍后重试。',
     models: '查看企业模型…', title: '企业账号', idle: '未登录', active: '已登录', pending: '等待授权',
     browser: '在浏览器登录…', device: '使用设备码登录…', cancel: '取消登录', hide: '后台等待',
@@ -21,6 +22,7 @@ const messages = {
     enter: '请在打开的授权页输入此设备码，核对账号后确认。', ok: '知道了'
   },
   en: {
+    market: 'Plugin marketplace…', marketFailed: 'Cannot open the plugin marketplace. Please try again.',
     knowledge: 'Knowledge spaces…', readerFailed: 'Cannot open knowledge spaces. Please try again.',
     models: 'View enterprise models…', title: 'Enterprise account', idle: 'Signed out', active: 'Signed in', pending: 'Waiting for approval',
     browser: 'Sign in with browser…', device: 'Sign in with device code…', cancel: 'Cancel sign-in', hide: 'Wait in background',
@@ -33,6 +35,8 @@ const messages = {
 }
 
 interface Host {
+  openMarket?(signal: AbortSignal, access: <T>(use: (client: ReturnType<typeof createAuthenticatedMarket>) => Promise<T>) => Promise<T>,
+    locale: string): Promise<unknown>
   openKnowledge?(client: KnowledgeClient, locale: string): Promise<unknown>
   open(url: string): Promise<void>
   show(options: MessageBoxOptions): Promise<{ response: number }>
@@ -51,7 +55,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
   const restored = store?.read()
   let directory: AbortController | undefined
   let current = restored ? new AbortController() : undefined
-  let knowledgeSession: AbortController | undefined
+  let windowSession: AbortController | undefined
   let lastActive = restored?.lastActive ?? 0
   let operations = 0
   let expired = false
@@ -82,7 +86,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     discovery?.abort()
     discovery = undefined
     clearTimeout(deadline)
-    if (knowledgeSession) scheduleIdle()
+    if (windowSession) scheduleIdle()
     relay?.close()
     relay = undefined
     notify(null)
@@ -90,7 +94,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
 
   function scheduleIdle() {
     clearTimeout(deadline)
-    if ((!binding && !knowledgeSession) || !key || operations || disposed) return
+    if ((!binding && !windowSession) || !key || operations || disposed) return
     deadline = setTimeout(() => {
       checkIdle()
       scheduleIdle()
@@ -148,8 +152,8 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     expired = temporary = syncPaused = false
     removeFailed = store?.remove() === false
     grantId = undefined
-    knowledgeSession?.abort()
-    knowledgeSession = undefined
+    windowSession?.abort()
+    windowSession = undefined
     previous?.abort()
     revoke()
   }
@@ -258,6 +262,15 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
         ]
     const owner = current
     if (key && owner) {
+      const market = host.openMarket
+      if (market && process.arch === 'x64' && !disposed) submenu.unshift({ label: text.market, click: () => {
+        checkIdle()
+        if (disposed || current !== owner || !key) return
+        const signal = windowSignal()
+        void market(signal, withMarket, locale).catch(() => {
+          if (!signal.aborted) void host.show({ message: text.marketFailed, signal }).catch(() => {})
+        })
+      } })
       const open = host.openKnowledge
       if (open) submenu.unshift({ label: text.knowledge, click: () => {
         if (current !== owner) return
@@ -329,15 +342,19 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     } catch { throw new Error('Enterprise request failed') }
   }
 
+  function windowSignal() {
+    if (!windowSession) {
+      windowSession = new AbortController()
+      scheduleIdle()
+    }
+    return windowSession.signal
+  }
+
   function knowledge() {
     checkIdle()
     const owner = current
     if (disposed || !key || !owner) return
-    if (!knowledgeSession) {
-      knowledgeSession = new AbortController()
-      scheduleIdle()
-    }
-    return createKnowledgeClient(knowledgeSession.signal, (operation, signal) => {
+    return createKnowledgeClient(windowSignal(), (operation, signal) => {
       checkIdle()
       if (owner !== current || disposed || signal.aborted) throw new Error('Enterprise session changed')
       // 401 can also mean the tool is disabled. Never invalidate the entire login here.
@@ -347,8 +364,8 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
 
   function dispose() {
     disposed = true
-    knowledgeSession?.abort()
-    knowledgeSession = undefined
+    windowSession?.abort()
+    windowSession = undefined
     revoke()
     binding = undefined
     directory?.abort()
