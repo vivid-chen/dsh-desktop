@@ -3,17 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'sha256-tO5Nnrd+Ykk9Ze0WbuGt5ndwqs4UACgLOGB/LKiaafg='">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'sha256-FPXgmxUeOp+54WgwdIdt+UyRAycYxaXLdBWPkEf3jE0='">
 <title>DSH Desktop</title>
 <style>
 :root{color-scheme:light dark;--paper:#fff;--soft:#60697a;--ink:#20232c;--line:#dfe4ec;--tint:#edf3ff;--accent:#315dc6;--warn:#a04413}
 @media(prefers-color-scheme:dark){:root{--paper:#191b20;--soft:#afb8cb;--ink:#f3f5fa;--line:#393e49;--tint:#293956;--accent:#a6c4ff;--warn:#ffbc90}}
 *{box-sizing:border-box}
 body{margin:0;color:var(--ink);background:var(--paper);font:14px/1.55 "Noto Sans CJK SC","Microsoft YaHei UI","Segoe UI",sans-serif}
-main{max-width:1050px;margin:auto;padding:0 32px 20px}
-header{position:sticky;top:0;background:var(--paper);padding:26px 0 12px;border-bottom:1px solid var(--line)}
-h1,h2,p{margin:0;overflow-wrap:anywhere}h1{font-size:21px}h2{font-size:16px}p{color:var(--soft)}
-.row,article,label{display:flex;align-items:center;gap:10px}
+main{max-width:1370px;margin:auto;padding:0 24px 20px}
+header{position:sticky;top:0;z-index:1;background:var(--paper);padding:16px 0 13px}
+.title{display:flex;align-items:baseline;gap:12px}
+h1,h2,p{margin:0;overflow-wrap:anywhere}h1{font-size:21px}h2{font-size:15px;line-height:1.35}p{color:var(--soft)}
+.row,.heading,label{display:flex;align-items:center;gap:10px}
 .row{justify-content:space-between}
 input,button,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:6px 12px;min-width:0}
 button,select{cursor:pointer}button:disabled,select:disabled{cursor:default;color:var(--soft)}
@@ -24,29 +25,39 @@ label{border:1px solid var(--line);border-radius:8px;flex:1;min-width:0;padding-
 input{background:none;flex:1;padding-left:0;outline:none;border-color:transparent}
 svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7}
 #refresh{display:flex;gap:7px;align-items:center}
-#notice,small,#hint{font-size:13px;color:var(--soft)}#notice{margin-top:12px}#notice.warn{color:var(--warn)}
-#hint{margin:4px 0 18px}
-article{padding:20px 0;border-bottom:1px solid var(--line);gap:20px}
-.details{flex:1;min-width:0}.details p{margin-top:4px}
-small{display:block;margin-top:6px;overflow-wrap:anywhere;color:var(--accent)}
-select{max-width:155px;padding-left:8px}
-.install{min-width:86px}#empty{text-align:center;padding:50px 0}
+#count,#notice,#hint{font-size:13px;color:var(--soft)}
+#hint,#notice{margin:2px 0 12px}#notice:empty{display:none}#notice.warn{color:var(--warn)}
+#items{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,225px),1fr));gap:12px}
+article{min-width:0;display:flex;flex-direction:column;gap:9px;padding:12px 14px;border:1px solid var(--line);border-radius:13px;scroll-margin-top:170px}
+article:hover,article:focus-within{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.details{flex:1;min-width:0}
+.heading svg{width:32px;height:32px;flex:none;border-radius:9px;padding:6px;color:var(--accent);background:var(--tint);stroke-linecap:round;stroke-linejoin:round}
+.heading svg[data-tone=green]{color:light-dark(#08775c,#74dcba);background:light-dark(#e2f6ed,#1c4038)}
+.heading svg[data-tone=violet]{color:light-dark(#7550bf,#c5afff);background:light-dark(#f0eaff,#3a3057)}
+.heading svg[data-tone=orange]{color:light-dark(#b15a14,#ffc087);background:light-dark(#fff0de,#4d3424)}
+.details p,.details h2{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;text-wrap:balance}
+.details p{font-size:13px;margin-top:6px;line-height:1.5}
+small{display:block;margin-top:4px;overflow-wrap:anywhere;color:var(--accent);font-size:12px}
+article .row{gap:8px}
+article select,.install{font-size:13px;padding:4px 9px;height:32px}
+select{flex:1;max-width:60%}
+.install{min-width:66px;flex:none}#empty{text-align:center;padding:50px 0}
 dialog{width:min(430px,94vw);border-radius:15px;padding:24px;background:var(--paper);color:inherit;border:1px solid var(--line)}
 dialog::backdrop{background:#10162466}dialog p{margin:12px 0 22px}dialog .row{justify-content:flex-end}
-@media(max-width:650px){main{padding:0 16px 16px}header{padding-top:15px}article{flex-direction:column;align-items:stretch;gap:12px}select{max-width:56%}}
+@media(max-width:650px){main{padding:0 16px 16px}header{padding-top:15px}#items{gap:12px}article{scroll-margin-top:240px}}
 </style>
 </head>
 <body>
 <main>
   <header>
-    <h1 id="title"></h1>
+    <div class="title"><h1 id="title"></h1><span id="count" aria-live="polite"></span></div>
     <p id="hint"></p>
+    <p id="notice" role="status"></p>
     <div class="row">
       <label><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
         <input id="search" type="search" autocomplete="off" autofocus></label>
       <button id="refresh"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-1 5M20 4v7h-7"/></svg><span></span></button>
     </div>
-    <p id="notice" role="status"></p>
   </header>
   <section id="items"></section>
   <p id="empty"></p>
@@ -90,6 +101,30 @@ function element(parent, tag, text = '', className = '') {
   parent.append(node)
   return node
 }
+// Icon artwork stays local. A registry entry only selects a built-in glyph.
+const glyphs = [
+  [/表格|table|sheet|csv|excel/i,'green','M3 5h18v14H3zM3 10h18M3 14.5h18M10 10v9'],
+  [/图表|chart|graph/i,'violet','M4 4v16h16M9 15v-4m5 4V5m5 10V8'],
+  [/搜索|检索|search/i,'violet','M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6'],
+  [/检查|敏感|check|scan/i,'green','M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8.5 11.5l2.4 2.4 4.8-5'],
+  [/文件夹|folder|organizer/i,'orange','M3 6V4h7l2 2h9v13H3zM3 10h18'],
+  [/pdf/i,'orange','M5 3h10l4 4v14H5zM14 3v5h5M12 10v7m-3-3 3 3 3-3'],
+  [/文档|纪要|doc|note|markdown/i,'blue','M5 3h10l4 4v14H5zM14 3v5h5M9 12h6m-6 4h4'],
+  [/.*/,'blue','M3 3h7v7H3zM3 14h7v7H3zM14 14h7v7h-7zM14 6.5h7M17.5 3v7']
+]
+function pluginHeading(parent,row) {
+  const heading = element(parent,'div','','heading')
+  const [,tone,shape] = glyphs.find(([match])=>match.test(row.title+' '+row.name))
+  const icon = document.createElementNS('http://www.w3.org/2000/svg','svg')
+  icon.setAttribute('viewBox','0 0 24 24')
+  icon.setAttribute('aria-hidden','true')
+  icon.dataset.tone = tone
+  const path = document.createElementNS(icon.namespaceURI,'path')
+  path.setAttribute('d',shape)
+  icon.append(path)
+  heading.append(icon)
+  element(heading,'h2',row.title).title = row.title
+}
 function render(message = '', warning = false) {
   const query = $('search').value.trim().toLowerCase()
   const groups = new Map()
@@ -99,7 +134,9 @@ function render(message = '', warning = false) {
     if (!groups.has(row.name)) groups.set(row.name,[])
     groups.get(row.name).push(row)
   }
-  $('notice').textContent = message || t.count(groups.size)
+  $('count').textContent = busy || warning && !rows.length ? '' : t.count(groups.size)
+  $('hint').hidden = Boolean(message)
+  $('notice').textContent = message
   $('notice').classList.toggle('warn', warning)
   $('empty').hidden = busy || groups.size > 0 || warning
   $('empty').textContent = rows.length ? t.none : t.empty
@@ -109,8 +146,8 @@ function render(message = '', warning = false) {
     const article = element($('items'),'article')
     article.dataset.name = first.name
     const info = element(article,'div','','details')
-    element(info,'h2',first.title)
-    if (first.description) element(info,'p',first.description)
+    pluginHeading(info,first)
+    if (first.description) element(info,'p',first.description).title = first.description
     const state = []
     if (first.installedVersion) state.push(t.installed+' '+first.installedVersion)
     if (first.restartRequired) state.push(t.pending+' '+(first.pendingVersion || ''))
