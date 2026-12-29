@@ -14,6 +14,10 @@ export interface EnterpriseModelRouteMessage {
 export const isEnterpriseModelId = (id: unknown): id is string =>
   typeof id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_./:+-]{0,127}$/.test(id) && !/^sk-/i.test(id)
 
+export const citationSessionHeader = 'x-dsh-chat-session'
+export const isCitationSessionId = (value: unknown): value is string =>
+  typeof value === 'string' && /^[a-zA-Z0-9_-][a-zA-Z0-9_.:-]{0,255}$/.test(value)
+
 export function parseEnterpriseModelRoute(value: unknown): EnterpriseModelRouteMessage | undefined {
   if (!value || typeof value !== 'object' || Object.keys(value).length !== 3 ||
       !('type' in value) || value.type !== 'enterprise-model-route' ||

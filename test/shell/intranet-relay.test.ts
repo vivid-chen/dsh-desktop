@@ -45,6 +45,59 @@ const send = (r: EnterpriseModelRoute, headers: Record<string, string> = {}, pat
     body: JSON.stringify({ model: 'demo', stream: true, messages: [{ role: 'user', content: 'hi' }], ...patch })
   })
 
+it.each(['direct', 'tool'])('limits MCP to the selected session and cites before stop, including %s answers', async mode => {
+  const s = setup()
+  const route = await s.login()
+  const header = { 'X-DSH-Chat-Session': 'room' }
+  expect(await (await send(route, header)).text()).toBe(first + done)
+  s.account.citationScope('room')!.set(['3'])
+  expect(await (await send(route, { 'X-DSH-Chat-Session': 'else' })).text()).toBe(first + done)
+  expect(await (await send(route)).text()).toBe(first + done)
+  expect(s.upstream).toHaveBeenCalledTimes(3)
+  const hit = { spaceId: '3', versionId: '44', documentId: '55', title: 'Handbook', heading: '',
+    text: 'evidence-only', page: 2, lineStart: 4, lineEnd: 8, ordinal: 0 }
+  const rpc = (id: number, result: object) => Response.json({ jsonrpc: '2.0', id, result })
+  const stop = 'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n'
+  const usage = 'data: {"choices":[],"usage":{"total_tokens":11}}\n\n'
+  const tool = 'data: {"choices":[{"index":0,"delta":{"tool_calls":[{"id":"call_01"}]},"finish_reason":"tool_calls"}]}\n\n'
+  s.upstream.mockClear().mockResolvedValueOnce(rpc(1, { protocolVersion: '2025-06-18',
+    serverInfo: { name: 'ai-mcp', version: '1' }, capabilities: { tools: {} } }))
+    .mockResolvedValueOnce(new Response(null, { status: 202 }))
+    .mockResolvedValueOnce(rpc(2, { isError: false, content: [{ type: 'text', text: JSON.stringify({ degraded: false, hits: [hit] }) }] }))
+  if (mode === 'tool') {
+    s.upstream.mockResolvedValueOnce(new Response(tool + done, sse))
+    expect(await (await send(route, header)).text()).toBe(tool + done)
+  }
+  s.upstream.mockResolvedValueOnce(new Response(first + stop + usage + done, sse))
+  const continuation = { messages: [{ role: 'user', content: 'hi' }, { role: 'assistant', tool_calls: [{ id: 'call_01' }] },
+    { role: 'tool', tool_call_id: 'call_01', content: 'result' }] }
+  const output = await (await send(route, header, mode === 'tool' ? continuation : {})).text()
+  expect(output).toMatch(/Handbook.*2.*4.*8/)
+  expect(output).not.toContain('evidence-only')
+  expect(output.indexOf('Handbook')).toBeLessThan(output.indexOf('finish_reason":"stop'))
+  expect(output.endsWith(stop + usage + done)).toBe(true)
+  const calls = s.upstream.mock.calls
+  expect(calls).toHaveLength(mode === 'tool' ? 5 : 4)
+  expect(String(calls.at(-1)?.[1]?.body)).toContain('evidence-only')
+  expect(JSON.parse(String(calls[2]?.[1]?.body)).params).toMatchObject({ name: 'kb_search', arguments: { query: 'hi', spaceIds: ['3'] } })
+  expect(String(calls[3]?.[1]?.body)).toContain('evidence-only')
+  expect(new Headers(calls[3]?.[1]?.headers).has('X-DSH-Chat-Session')).toBe(false)
+  s.account.citationScope('room')!.set([])
+  expect(await (await send(route, header)).text()).toBe(first + done)
+})
+
+it('puts a service notice before stop even when the last token and finish share one event', async () => {
+  const s = setup()
+  const route = await s.login()
+  s.account.citationScope('room')!.set(['3'])
+  const finish = 'data: {"choices":[{"index":0,"delta":{"content":"answer"},"finish_reason":"stop"}]}\n\n'
+  s.upstream.mockRejectedValueOnce(new Error('sensitive')).mockResolvedValueOnce(new Response(finish + done, sse))
+  const output = await (await send(route, { 'X-DSH-Chat-Session': 'room' })).text()
+  expect(output).toMatch(/answer[\s\S]+暂不可用[\s\S]+finish_reason":"stop/)
+  expect(output).not.toContain('sensitive')
+  expect(output.match(/answer/g)).toHaveLength(1)
+})
+
 it('publishes only a validated route, rotates host tickets and never renews on automatic discovery', async () => {
   const s = setup()
   expect(s.catalog).not.toHaveBeenCalled()

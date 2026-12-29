@@ -1,4 +1,4 @@
-import { parseEnterpriseModelRoute, type EnterpriseModelRoute } from '../shared/intranet-model-route'
+import { citationSessionHeader, isCitationSessionId, parseEnterpriseModelRoute, type EnterpriseModelRoute } from '../shared/intranet-model-route'
 
 type Register = (provider: string, baseURL: string, models: readonly string[]) => () => void
 const prefix = 'cssrc-enterprise-'
@@ -45,13 +45,17 @@ export function createIntranetRoutes(platform: string, profile: string) {
     }
   }
 
-  function authorize(request: { provider: string, model: string, baseURL: string }, headers: Headers) {
+  function authorize(request: { provider: string, model: string, baseURL: string, sessionId?: unknown, purpose?: unknown }, headers: Headers) {
     if (!reserved.test(request.provider)) return
     if (!remove || !latest || request.provider !== prefix + latest.grantId ||
         request.baseURL !== endpoint(latest.port) || !latest.modelIds.includes(request.model)) {
       throw new Error('Enterprise model unavailable')
     }
     headers.set('Authorization', 'Bearer ' + latest.ticket)
+    headers.delete(citationSessionHeader)
+    if (request.purpose === undefined && isCitationSessionId(request.sessionId)) {
+      headers.set(citationSessionHeader, request.sessionId)
+    }
   }
   function close() {
     closed = true

@@ -4,6 +4,7 @@ import * as PiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import DefaultModel from '@deepseek-ai/dsh-agent-default-model'
 import { expect, it, vi } from 'vitest'
 import { startRelay } from '../../src/main/enterprise/intranet-relay'
+import { createCitations } from '../../src/main/enterprise/intranet-citations'
 import { createIntranetRoutes } from '../../src/host/intranet-model-route'
 import { installEnterpriseModels } from '../../src/host/upstream-api'
 
@@ -32,7 +33,10 @@ it(patched ? 'real Cordis catalog and pi-ai relay stream with 503 not retried' :
     return new Response('data: ' + JSON.stringify(event) + '\n\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
       { headers: { 'Content-Type': 'text/event-stream' } })
   })
-  const relay = await startRelay(grant, use => use('synthetic-user', new AbortController().signal, () => {}), upstream)
+  const search = vi.fn(async (_q: string) => ({ degraded: false, hits: [{ spaceId: '3', versionId: '6', documentId: '7',
+    title: 'Office guide', text: 'evidence for this turn only', heading: '', ordinal: 0, page: 1, lineStart: 1, lineEnd: 2 }] }))
+  const citations = createCitations(() => ({ signal: new AbortController().signal, search, listSpaces: vi.fn(), readSection: vi.fn() }))
+  const relay = await startRelay(grant, use => use('synthetic-user', new AbortController().signal, () => {}), upstream, citations)
   const route = relay.update(['chat'])
   const routes = createIntranetRoutes('linux', 'desktop')
   const original = globalThis.fetch
@@ -57,9 +61,9 @@ it(patched ? 'real Cordis catalog and pi-ai relay stream with 503 not retried' :
     expect(list.map(m => m.id)).toEqual(['chat'])
     const info = await ctx.llm.resolveModelInfo(provider, 'chat')
     expect(JSON.stringify([list, info])).not.toContain(route.ticket)
-    async function invoke(dispatch: Pick<typeof ctx.llm, 'stream'> = ctx.llm) {
+    async function invoke(dispatch: Pick<typeof ctx.llm, 'stream'> = ctx.llm, context = {}) {
       const chunks = []
-      const input = { provider, model: 'chat', messages: [{ role: 'user', content: [{ type: 'text', text: 'test' }] }], maxTokens: 8 }
+      const input = { provider, model: 'chat', messages: [{ role: 'user', content: [{ type: 'text', text: 'test' }] }], maxTokens: 8, ...context }
       for await (const chunk of dispatch.stream(input as Parameters<typeof ctx.llm.stream>[0])) chunks.push(chunk)
       return JSON.stringify(chunks)
     }
@@ -93,6 +97,19 @@ it(patched ? 'real Cordis catalog and pi-ai relay stream with 503 not retried' :
     }
     expect(ctx.agentDefaultModel.currentSelection()).toEqual({ provider: 'personal', model: 'own' })
     expect(upstream).toHaveBeenCalledTimes(2)
+    routes.receive({ type: 'enterprise-model-route', revision: 4, route: relay.update(['chat']) })
+    const sessionId = 'citation-session'
+    citations.set(sessionId, ['3'])
+    expect(await invoke(ctx.llm, { sessionId, purpose: 'title' })).not.toContain('Office guide')
+    expect(search).not.toHaveBeenCalled()
+    const result = await invoke(ctx.llm, { sessionId })
+    expect(search.mock.calls[0]?.[0]).toBe('test')
+    expect(result).toContain('Office guide')
+    expect(result).not.toContain('evidence for this turn only')
+    const options = upstream.mock.calls.at(-1)?.[1]
+    expect(String(options?.body)).toContain('evidence for this turn only')
+    expect(String(options?.body)).not.toContain(sessionId)
+    expect(new Headers(options?.headers).has('x-dsh-chat-session')).toBe(false)
   } finally {
     vi.unstubAllGlobals()
     relay.close()

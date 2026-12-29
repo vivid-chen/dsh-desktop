@@ -6,6 +6,23 @@ const provider = 'cssrc-enterprise-' + route.grantId
 const request = { provider, model: 'chat', baseURL: 'http://127.0.0.1:35001/v1' }
 const update = (revision: number, value: unknown = route) => ({ type: 'enterprise-model-route', revision, route: value })
 
+it('only forwards a real chat session to its private relay, clearing configured overrides', () => {
+  const host = createIntranetRoutes('linux', 'desktop')
+  host.connect(() => () => {})
+  host.receive(update(1))
+  const key = 'X-DSH-Chat-Session'
+  const headers = new Headers({ [key]: 'other' })
+  host.authorize({ ...request, sessionId: 'session-A_01' }, headers)
+  expect(headers.get(key)).toBe('session-A_01')
+  for (const extra of [{}, { sessionId: '../a' }, { sessionId: 'session-A_01', purpose: 'title' }]) {
+    headers.set(key, 'other')
+    host.authorize({ ...request, ...extra }, headers)
+    expect(headers.has(key)).toBe(false)
+  }
+  host.authorize({ ...request, provider: 'personal', sessionId: 'session-A_01' }, headers)
+  expect(headers.has(key)).toBe(false)
+})
+
 it('keeps the latest route during boot, rotates and rejects stale or edited routes', () => {
   const routes = createIntranetRoutes('linux', 'desktop')
   const drop = vi.fn()

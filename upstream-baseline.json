@@ -121,6 +121,7 @@
       "divergences": [
         "profile 名读取 DSH_DESKTOP_PROFILE，缺省 desktop",
         "Linux desktop 使用主进程授予的短期企业模型路由，其他模式不注册",
+        "企业模型仅向本机中继标注无后台用途的会话编号，主进程按本次登录的会话选择检索知识并为流式回复添加来源",
         "Host 在首次读取 Profile 前持有进程生命周期 lease，与多 Profile 清理、增量维修及 desktop 启动投影互斥；发现未完成安装标记时拒绝启动",
         "不安装官方更新任务、文件拖放和 Platform 会话发布。Office 引擎解析仍在进入 profile 之前注册；DSH_PRIMARY_RUNTIME 在 profile 求值前写入",
         "启动后订阅插件操作事件，经 IPC 交给壳",

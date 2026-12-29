@@ -23,6 +23,13 @@ function id(value: unknown) {
   return value
 }
 
+export function checkedSpaceIds(selected: readonly string[]) {
+  check(Array.isArray(selected) && selected.length <= 200)
+  const ids = Array.from(selected, id)
+  check(new Set(ids).size === ids.length)
+  return ids
+}
+
 function integer(value: unknown, min = 1, max = 2147483647) {
   check(typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max)
   return value
@@ -73,11 +80,11 @@ export function createKnowledgeClient(signal: AbortSignal,
       return { page, pageSize, total, spaces }
     },
     async search(query, selected, limit, parent) {
-      check(text(query).length <= 512 && Array.isArray(selected) && selected.length >= 1 && selected.length <= 200)
+      check(text(query).length <= 512)
       integer(limit, 1, 10)
-      const spaceIds = Array.from(selected, id)
+      const spaceIds = checkedSpaceIds(selected)
       const scope = new Set(spaceIds)
-      check(scope.size === spaceIds.length)
+      check(scope.size > 0)
       const value = await call({ name: 'kb_search', arguments: { query, spaceIds, limit } }, parent)
       check(typeof value.degraded === 'boolean' && Array.isArray(value.hits) && value.hits.length <= limit)
       const hits = value.hits.map(hit)

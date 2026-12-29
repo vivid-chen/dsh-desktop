@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
-import type { EnterpriseModelRouteMessage } from '../../shared/intranet-model-route'
+import { isCitationSessionId, type EnterpriseModelRouteMessage } from '../../shared/intranet-model-route'
+import { createCitations } from './intranet-citations'
 import { startRelay } from './intranet-relay'
 import type { MenuItemConstructorOptions, MessageBoxOptions } from 'electron'
 import type { intranetStorage } from './intranet-storage'
@@ -79,6 +80,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
   let version = 0
   let grantId = restored?.grantId
   let deadline: NodeJS.Timeout | undefined
+  const citations = createCitations(knowledge)
 
   function notify(route: EnterpriseModelRouteMessage['route']) {
     try { binding?.publish({ type: 'enterprise-model-route', revision: ++revision, route }) }
@@ -113,7 +115,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     if (result.kind === 'empty' || result.kind === 'denied') return revoke()
     if (result.kind !== 'ready') return
     try {
-      const service = relay ?? await startRelay(grantId, withAgent, host.fetchImpl)
+      const service = relay ?? await startRelay(grantId, withAgent, host.fetchImpl, citations)
       checkIdle()
       if (serial !== version) return service.close()
       relay = service
@@ -147,6 +149,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
 
   function clear() {
     if (disposed) return
+    citations.clear()
     directory?.abort()
     directory = undefined
     const previous = current
@@ -368,6 +371,25 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     return windowSession.signal
   }
 
+  function citationScope(sessionId: string) {
+    checkIdle()
+    const owner = current
+    if (!isCitationSessionId(sessionId) || disposed || !key || !owner) return
+    const signal = windowSignal()
+    function validate() {
+      checkIdle()
+      if (disposed || current !== owner || signal.aborted) throw new Error('Enterprise session changed')
+    }
+    return {
+      signal,
+      get() { validate(); return citations.get(sessionId) },
+      set(ids: string[]) {
+        validate()
+        if (citations.set(sessionId, ids)) host.accountChanged?.()
+      }
+    }
+  }
+
   function knowledge() {
     checkIdle()
     const owner = current
@@ -382,6 +404,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
 
   function dispose() {
     disposed = true
+    citations.clear()
     identity = {}
     windowSession?.abort()
     windowSession = undefined
@@ -392,5 +415,5 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     if (!operations) key = undefined
     if (pending || !operations) current = undefined
   }
-  return { attachHost, menu, displayLabel, login, clear, withAgent, withMarket, knowledge, dispose }
+  return { attachHost, menu, displayLabel, login, clear, withAgent, withMarket, knowledge, citationScope, dispose }
 }

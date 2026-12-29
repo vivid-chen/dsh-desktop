@@ -254,3 +254,29 @@ it('expires the restored sidebar label without polling or extending the grant on
     expect(write).not.toHaveBeenCalled()
   } finally { vi.useRealTimers() }
 })
+
+it('keeps selected spaces in one session and one login and invalidates stale handles', async () => {
+  const accountChanged = vi.fn()
+  const account = createIntranetAccount('linux', false, { ...setup().host, accountChanged })!
+  expect(account.citationScope('room')).toBeUndefined()
+  await account.login('device', 'zh')
+  for (const bad of ['', '../a', 'a b', 'x\ny', 'x'.repeat(257)]) expect(account.citationScope(bad)).toBeUndefined()
+  const scope = account.citationScope('room')!
+  const ids = ['9223372036854775807']
+  accountChanged.mockClear()
+  scope.set(ids)
+  ids.pop()
+  scope.get().pop()
+  expect(scope.get()).toEqual(['9223372036854775807'])
+  expect(accountChanged).toHaveBeenCalledOnce()
+  expect(account.citationScope('other')?.get()).toEqual([])
+  for (const bad of [['0'], ['9223372036854775808'], ['1', '1'], ['01']]) expect(() => scope.set(bad)).toThrow()
+  scope.set([])
+  expect(scope.get()).toEqual([])
+  scope.set(['1'])
+  await account.login('device', 'zh')
+  expect(scope.signal.aborted).toBe(true)
+  expect(() => scope.set(['2'])).toThrow()
+  expect(account.citationScope('room')?.get()).toEqual([])
+  account.dispose()
+})
