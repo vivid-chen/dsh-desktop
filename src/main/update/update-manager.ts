@@ -1,6 +1,8 @@
 import type { DesktopLocale } from '../../shared/desktop-locale'
 import { encodePopupNotesMetadata } from '../../shared/update-release-notes'
 import { join } from 'node:path'
+import { automaticChecks, validDeb } from './linux-update'
+import type { IpcMainInvokeEvent } from 'electron'
 import { ApplicationRollback, type ApplicationRollbackStatus } from './application-rollback'
 import { checkDesktopUpdate } from '../desktop-service'
 import { isPrereleaseVersion, isVersion } from '../desktop-service/service'
@@ -49,6 +51,8 @@ function fetchDesktopReleases(): Promise<AvailableRelease[]> {
 
 let status = initialUpdateStatus(app.getVersion())
 let downloadedFilePath: string | undefined
+let downloadedFiles: ReadonlyArray<{ url: string; sha512: string }> = []
+let canOpenInstaller: (() => Promise<boolean>) | undefined
 let prepareToInstall: (() => Promise<void>) | undefined
 let installFailed: (() => Promise<void>) | undefined
 let canCheckAutomatically: (() => boolean) | undefined
@@ -137,10 +141,48 @@ export function getUpdateStatus(): UpdateStatus {
   return { ...status, locale: updateLocale?.() }
 }
 
-export function registerUpdateHandlers(options: { locale?: () => DesktopLocale } = {}): void {
+async function openLinuxInstaller() {
+  const file = downloadedFilePath
+  if (!file || installing || rollbackOwnsUpdater || status.phase !== 'downloaded' ||
+      !selectedUpdateVersion || selectedUpdateVersion !== status.availableVersion) return 'busy'
+  installing = true
+  try {
+    if (!await validDeb(file, downloadedFiles)) {
+      transition({ type: 'error', message: 'ERR_CHECKSUM_MISMATCH' }, true)
+      downloadedFilePath = undefined
+      return 'invalid'
+    }
+    if (!await canOpenInstaller?.().catch(() => false)) return 'busy'
+    if (status.phase !== 'downloaded' || file !== downloadedFilePath) return 'busy'
+    return await shell.openPath(file) ? 'failed' : 'opened'
+  } catch {
+    return 'failed'
+  } finally {
+    installing = false
+  }
+}
+
+export function registerUpdateHandlers(options: {
+  locale?: () => DesktopLocale
+  assertMain?: (event: IpcMainInvokeEvent) => void
+} = {}): void {
   updateLocale = options.locale ?? updateLocale
   if (handlersRegistered) return
   handlersRegistered = true
+  if (process.platform === 'linux' && options.assertMain) {
+    const assertMain = options.assertMain
+    ipcMain.handle('updates:auto-check', (event, ...args: unknown[]) => {
+      assertMain(event)
+      if (args.length === 0) return automaticChecks(app.getPath('userData'))
+      if (args.length !== 1 || typeof args[0] !== 'boolean') throw new Error('Invalid update preference')
+      return automaticChecks(app.getPath('userData'), args[0])
+    })
+    ipcMain.handle('updates:open-installer', (event, ...args: unknown[]) => {
+      assertMain(event)
+      if (args.length) throw new Error('Unexpected installer argument')
+      return openLinuxInstaller()
+    })
+  }
   ipcMain.handle('updates:status', () => getUpdateStatus())
   ipcMain.handle('updates:check', () => checkForUpdates(true))
   ipcMain.handle('updates:install', () => installDownloadedUpdate())
@@ -188,12 +230,14 @@ export function skipUpdate(version: unknown): UpdateStatus {
 export function startUpdateManager(options: {
   prepareToInstall: () => Promise<void>
   installFailed?: () => Promise<void>
+  canOpenInstaller?: () => Promise<boolean>
   canCheckAutomatically?: () => boolean
   rollbackCompatibility?: (targetVersion: string) => Promise<{ compatible: boolean; reason?: string }>
 }): void {
   prepareToInstall = options.prepareToInstall
   installFailed = options.installFailed
   canCheckAutomatically = options.canCheckAutomatically
+  canOpenInstaller = options.canOpenInstaller
   rollbackCompatibility = options.rollbackCompatibility
   if (started) return
   started = true
@@ -217,6 +261,7 @@ export function startUpdateManager(options: {
 
 export async function checkForUpdates(manual = false, source: UpdateStatus['source'] = manual ? 'manual' : 'runtime'): Promise<UpdateStatus> {
   if (rollbackOwnsUpdater || installing || (!manual && canCheckAutomatically?.() === false)) return getUpdateStatus()
+  if (!manual && process.platform === 'linux' && !automaticChecks(app.getPath('userData'))) return getUpdateStatus()
   if (manual) status.presentationId = ++presentationId
   if (!supportsUpdates()) {
     transition(
@@ -402,7 +447,7 @@ export async function installDownloadedUpdate(): Promise<void> {
 }
 
 async function installDownloadedUpdateOwned(owner?: symbol): Promise<boolean> {
-  // D-064-14=A：Linux 仅下载并提示 deb 路径，安装由运维手工 dpkg -i，不走 quitAndInstall。
+  // D-064-23: Linux delegates to the system installer only on an explicit user request.
   if (process.platform === 'linux') return false
   if (rollbackOwnsUpdater && owner !== ROLLBACK_OWNER) return false
   if (status.phase !== 'downloaded' || installing) return false
@@ -494,11 +539,12 @@ function configureUpdater(): void {
     transition({ type: 'not-available' })
   })
   autoUpdater.on('update-downloaded', (info) => {
-    downloadedFilePath = info.downloadedFile
     if (info.version !== selectedUpdateVersion) {
       transition({ type: 'error', message: 'Update archive does not match the selected version' })
       return
     }
+    downloadedFilePath = info.downloadedFile
+    downloadedFiles = info.files ?? []
     transition({ type: 'downloaded', version: info.version })
   })
   autoUpdater.on('error', (error) => {

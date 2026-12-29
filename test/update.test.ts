@@ -25,10 +25,11 @@ describe('desktop update policy', () => {
     expect(AUTO_INSTALL_ON_APP_QUIT).toBe(false)
   })
 
-  it('only enables updates for installed macOS and Windows builds', () => {
+  it('enables updates for packaged macOS, Windows and intranet Linux builds', () => {
     expect(supportsAutoUpdates(true, 'darwin')).toBe(true)
     expect(supportsAutoUpdates(true, 'win32')).toBe(true)
-    expect(supportsAutoUpdates(true, 'linux')).toBe(false)
+    expect(supportsAutoUpdates(true, 'linux')).toBe(true)
+    expect(supportsAutoUpdates(false, 'linux')).toBe(false)
     expect(supportsAutoUpdates(false, 'darwin')).toBe(false)
   })
 

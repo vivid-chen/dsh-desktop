@@ -94,7 +94,7 @@ it('keeps Linux recovery unsupported even with a compatible previous installatio
   await usePlatform('linux')
   const prepare = vi.fn(async () => {})
   manager.startUpdateManager({ prepareToInstall: prepare, rollbackCompatibility: async () => ({ compatible: true }) })
-  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'unsupported' })
+  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'idle' })
   expect(await manager.getApplicationRollbackStatus()).toEqual({ available: false, reason: 'unsupported-installation' })
   await expect(manager.rollbackApplication()).rejects.toThrow('unsupported-installation')
   expect(mocks.catalog).not.toHaveBeenCalled()

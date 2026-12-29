@@ -612,7 +612,6 @@ async function main(): Promise<void> {
   let reportedLocale: string | undefined
   let menuLocale: HarnessLocale = 'en'
   let restartDesktop = async (): Promise<boolean> => false
-  registerUpdateHandlers({ locale: () => menuLocale })
   let shortcuts: DesktopShortcutController | undefined
   const dshHome = harnessHome()
   const applySavedDesktopTheme = async (): Promise<void> => {
@@ -1104,6 +1103,7 @@ async function main(): Promise<void> {
     }
     return mainWindow
   }
+  registerUpdateHandlers({ locale: () => menuLocale, assertMain })
   const iconPath = existsSync(packagedPagePath('app-icon.png')) ? packagedPagePath('app-icon.png') : undefined
   const brandLogos = desktopBrandLogoPaths([runtimeDir, primaryRuntime])
   async function explicitDesktopLocale(): Promise<string | undefined> {
@@ -1612,6 +1612,12 @@ async function main(): Promise<void> {
   if (app.isPackaged) {
     startUpdateManager({
       canCheckAutomatically: () => hostReady && !quitting && !safeMode,
+      canOpenInstaller: async () => {
+        const host = desktopHost
+        if (!hostReady || quitting || safeMode || !host || backend.state.phase !== 'ready') return false
+        const inspection = await host.inspectQuit()
+        return !inspection.activeTasks && desktopHost === host && hostReady && !quitting && backend.state.phase === 'ready'
+      },
       prepareToInstall: async () => {
         crashUpload.markCleanExit()
         quitConfirmation.dispose()

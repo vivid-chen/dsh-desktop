@@ -217,7 +217,7 @@ function render(): void {
 
   if (status.phase === 'available') {
     const actions = element('div', 'actions')
-    const accept = button(t('update'), 'primary')
+    const accept = button(process.platform === 'linux' ? (locale === 'zh' ? '下载更新' : 'Download update') : t('update'), 'primary')
     accept.disabled = accepting
     accept.addEventListener('click', () => {
       accepting = true
@@ -242,21 +242,48 @@ function render(): void {
   }
 
   if (status.phase === 'downloaded' && process.platform === 'linux') {
-    const actions = element('div', 'actions')
-    const prefix = locale === 'zh' ? '请手工安装：' : 'Install manually: '
-    const pathEl = element('span', 'path')
-    pathEl.textContent = prefix
-    actions.appendChild(pathEl)
-    void ipcRenderer.invoke('updates:downloaded-path').then((filePath: unknown) => {
-      if (typeof filePath === 'string' && filePath) pathEl.textContent = prefix + filePath
-    }).catch(() => {})
-    const openFolder = button(locale === 'zh' ? '打开所在文件夹' : 'Open folder', 'primary')
+    const zh = locale === 'zh'
+    const version = status.availableVersion ?? ''
+    description.textContent = zh ? `版本 ${version} 已下载，请通过系统安装器完成安装。` : `Version ${version} downloaded. Use the system installer to finish.`
+    const path = element('p', 'current-version')
+    void ipcRenderer.invoke('updates:downloaded-path').then((file: unknown) => {
+      if (typeof file === 'string' && file) path.textContent = file
+    }).catch(() => { /* Folder action stays available. */ })
+    const actions = element('div', 'actions deb-actions')
+    const message = element('p', 'description')
+    message.setAttribute('role', 'status')
+    const later = button(zh ? '稍后' : 'Later', 'secondary')
+    later.addEventListener('click', dismissCurrent)
+    const openFolder = button(zh ? '打开所在文件夹' : 'Open folder', 'secondary')
     openFolder.addEventListener('click', () => {
-      void ipcRenderer.invoke('updates:open-folder').catch(() => {})
+      void ipcRenderer.invoke('updates:open-folder').catch(() => {
+        message.textContent = zh ? '无法打开文件夹，请联系管理员。' : 'Could not open folder. Contact your administrator.'
+      })
     })
-    actions.appendChild(openFolder)
-    if (!centered) body.appendChild(actions)
-    else row.appendChild(actions)
+    const failed = zh ? '无法打开安装器，请从文件夹手动安装。' : 'Could not open installer. Install from the folder instead.'
+    const install = button(zh ? '打开系统安装器' : 'Open system installer', 'primary')
+    install.addEventListener('click', async () => {
+      installing = true
+      install.disabled = later.disabled = openFolder.disabled = true
+      message.textContent = zh ? '正在校验安装包…' : 'Verifying package…'
+      try {
+        const result: unknown = await ipcRenderer.invoke('updates:open-installer')
+        if (result === 'opened') {
+          message.textContent = zh ? '请按系统提示安装，完成后重新打开应用。' : 'Follow the system prompts, then reopen the app.'
+        } else if (result === 'busy') {
+          message.textContent = zh ? '任务进行中或状态未知，请稍后重试。' : 'Tasks are active or unavailable. Try again later.'
+        } else {
+          message.textContent = failed
+        }
+      } catch {
+        message.textContent = failed
+      } finally {
+        installing = false
+        install.disabled = later.disabled = openFolder.disabled = false
+      }
+    })
+    actions.append(later, openFolder, install)
+    body.append(path, actions, message)
   } else if (status.phase === 'downloaded') {
     const actions = element('div', 'actions')
     const install = button(
@@ -289,6 +316,9 @@ function render(): void {
       body.appendChild(retry)
     }
     body.appendChild(confirm)
+  }
+  if (centered && process.platform === 'linux' && !['checking', 'downloading'].includes(status.phase)) {
+    body.appendChild(automaticCheckPreference(locale))
   }
   if (centered && status.availableVersion) {
     const current = element('p', 'current-version')
@@ -447,6 +477,7 @@ function renderAbout(): void {
   hint.appendChild(tooltip)
   version.append(hint, document.createTextNode(')'))
   card.appendChild(version)
+  if (process.platform === 'linux') card.appendChild(automaticCheckPreference(info.locale))
   const confirm = button(a('ok'), 'primary confirm')
   confirm.addEventListener('click', closeAbout)
   card.appendChild(confirm)
@@ -522,6 +553,35 @@ function selectVersionFromAbout(release: AvailableRelease, currentVersion: strin
     showActionError(error)
     console.error('[updater] unable to install version', error)
   })
+}
+
+function automaticCheckPreference(selectedLocale: UpdateLocale): HTMLLabelElement {
+  const zh = selectedLocale === 'zh'
+  const label = element('label', 'about-line')
+  const toggle = element('input', 'auto-check')
+  toggle.type = 'checkbox'
+  const feedback = element('span', 'description')
+  feedback.setAttribute('role', 'status')
+  label.append(toggle, zh ? '自动检查更新' : 'Check for updates automatically', feedback)
+  const preference = async (...args: [] | [boolean]): Promise<void> => {
+    toggle.disabled = true
+    feedback.textContent = ''
+    try {
+      const enabled: unknown = await ipcRenderer.invoke('updates:auto-check', ...args)
+      if (typeof enabled !== 'boolean') throw new Error('Invalid preference')
+      toggle.checked = enabled
+      toggle.disabled = false
+    } catch {
+      if (args.length) {
+        toggle.checked = !args[0]
+        toggle.disabled = false
+      }
+      feedback.textContent = zh ? '无法读写设置，请重试。' : 'Unable to access preferences. Try again.'
+    }
+  }
+  toggle.addEventListener('change', () => { void preference(toggle.checked) })
+  void preference()
+  return label
 }
 
 function dismissCurrent(): void {
@@ -621,6 +681,7 @@ const styles = `
   .version-switch-icon { width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
   .secondary:hover,.details:hover,.version-switch:hover { background:var(--dsw-alias-interactive-bg-hover,#f0f2f5); }
   .actions { display:flex; gap:8px; margin-top:16px; }
+  .deb-actions { flex-wrap:wrap; align-items:center; }
   .centered .primary,.confirm { width:100%; }
   .confirm { margin-top:24px; }
   .notification .actions { margin:0; flex:none; align-items:center; }

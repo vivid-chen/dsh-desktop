@@ -480,3 +480,37 @@ describe('desktop update presentation at the IPC boundary', () => {
     expect(ui.aboutShadow.querySelector('.version-switch')?.textContent).toContain('版本切换')
   })
 })
+
+it('U10 controls Linux checks in About and keeps install, folder and defer actions separate', async () => {
+  const platform = process.platform
+  try {
+    Object.defineProperty(process, 'platform', { value: 'linux' })
+    const ui = await mount(Promise.resolve(status('idle', { manual: false })))
+    ipc.invoke.mockImplementation(async (channel, value) => {
+      if (channel === 'updates:auto-check') return value ?? true
+      if (channel === 'updates:open-installer') return 'busy'
+      return undefined
+    })
+    ui.showAbout()
+    await Promise.resolve()
+    const toggle = required(ui.aboutShadow.querySelector<HTMLInputElement>('input[type=checkbox]'))
+    expect(toggle.checked).toBe(true)
+    toggle.click()
+    await Promise.resolve()
+    expect(ipc.invoke).toHaveBeenCalledWith('updates:auto-check', false)
+    ui.emit(status('downloaded', { locale: 'zh', availableVersion: '1.1.0', presentationId: 9 }))
+    const find = (label: string) => required([...ui.shadow.querySelectorAll('button')].find(b => b.textContent === label))
+    find('打开系统安装器').click()
+    await Promise.resolve()
+    expect(ui.shadow.querySelector('.card')?.textContent).toContain('任务')
+    find('打开所在文件夹').click()
+    expect(ipc.invoke).toHaveBeenCalledWith('updates:open-folder')
+    find('稍后').click()
+    expect(ui.host.style.display).toBe('none')
+    ui.emit(status('downloaded', { locale: 'en', availableVersion: '1.1.0', presentationId: 10 }))
+    expect(find('Open system installer').disabled).toBe(false)
+    expect(ipc.invoke).not.toHaveBeenCalledWith('updates:install')
+  } finally {
+    Object.defineProperty(process, 'platform', { value: platform })
+  }
+})
