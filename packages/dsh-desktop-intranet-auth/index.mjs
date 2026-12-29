@@ -6,6 +6,7 @@
 import { createServer } from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { execFile } from 'node:child_process'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { listPlugins, downloadArtifact } from '../dsh-desktop-intranet-market/index.mjs'
 
 export const DEFAULT_INTRANET_ORIGIN = 'https://192.168.6.233:8443'
@@ -23,117 +24,120 @@ export function assertIntranetOrigin(raw) {
   const allowed = (host === '192.168.6.233' && url.port === '8443' && url.protocol === 'https:') ||
     (loopback && (url.protocol === 'http:' || url.protocol === 'https:'))
   if (!allowed || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
-    throw fail('E_PUBLIC_SOURCE', `Auth origin must be intranet: ${value}`)
+    throw fail('E_PUBLIC_SOURCE', 'Auth origin must be intranet')
   }
   return url.origin
 }
 
-async function postJSON(fetchImpl, endpoint, payload, timeoutMs) {
+async function bounded(parent, timeoutMs, run) {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  const { signal } = controller
+  const cancel = () => controller.abort()
+  const timer = setTimeout(cancel, timeoutMs)
+  parent?.addEventListener('abort', cancel, { once: true })
   try {
-    const response = await fetchImpl(endpoint, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: controller.signal
-    })
-    const text = await response.text()
-    if (!response.ok) throw fail('E_AUTH_HTTP', `Auth endpoint HTTP ${response.status}: ${text}`)
-    try { return JSON.parse(text) } catch { throw fail('E_AUTH_JSON', 'Invalid auth JSON') }
+    if (parent?.aborted) throw fail('E_CANCEL', 'Cancelled')
+    const aborted = new Promise((_, reject) => signal.addEventListener('abort', () => reject(fail('E_TIMEOUT', 'Authorization stopped')), { once: true }))
+    return await Promise.race([aborted, run(signal)])
   } finally {
     clearTimeout(timer)
+    parent?.removeEventListener('abort', cancel)
+    cancel()
   }
 }
 
-/** 用 loopback 回调 code 换取 AGENT Key（/ai/oauth/token，匿名）。 */
-export async function exchangeCode({ origin, code, redirectUri, fetchImpl = globalThis.fetch, timeoutMs = 15_000 }) {
+async function postJSON(fetchImpl, endpoint, payload, signal, polling = false) {
+  let response, data
+  try {
+    response = await fetchImpl(endpoint, {
+      method: 'POST', redirect: 'error', signal,
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload)
+    })
+    if (response.ok || (polling && response.status === 409)) data = await response.json()
+  } catch { throw fail('E_AUTH_HTTP', 'Authorization request failed') }
+  if (polling && response.status === 409 && data?.error === 'authorization_pending') return null
+  if (!response.ok || !data) throw fail('E_AUTH_HTTP', `Auth endpoint HTTP ${response.status}`)
+  return data
+}
+
+function token(data) {
+  if (typeof data?.accessToken !== 'string' || !data.accessToken.trim()) throw fail('E_NO_TOKEN', 'Missing access token')
+  return data.accessToken.trim()
+}
+
+export async function exchangeCode({ origin, code, redirectUri, fetchImpl = globalThis.fetch, timeoutMs = 15_000, signal }) {
   const base = assertIntranetOrigin(origin)
-  if (!code || !redirectUri || !redirectUri.startsWith('http://127.0.0.1:')) {
-    throw fail('E_CALLBACK', 'Invalid loopback callback')
+  const port = /^http:\/\/127\.0\.0\.1:(\d+)(?:[/?#]|$)/.exec(redirectUri)?.[1]
+  if (!code || !port || Number(port) < 1 || Number(port) > 65535 || !URL.canParse(redirectUri)) {
+    throw fail('E_CALLBACK', 'Invalid callback')
   }
-  const out = await postJSON(fetchImpl, base + '/ai/oauth/token', { code, redirect_uri: redirectUri }, timeoutMs)
-  if (typeof out.accessToken !== 'string' || !out.accessToken.trim()) {
-    throw fail('E_NO_TOKEN', 'Auth endpoint did not return accessToken')
-  }
-  return out.accessToken.trim()
+  return bounded(signal, timeoutMs, async active =>
+    token(await postJSON(fetchImpl, base + '/ai/oauth/token', { code, redirect_uri: redirectUri }, active)))
 }
 
-/** 启动 127.0.0.1 临时回调并打开 8443 授权页；openBrowser 可注入以便测试。 */
 export async function loopbackAuth({
-  origin = DEFAULT_INTRANET_ORIGIN,
-  fetchImpl = globalThis.fetch,
-  openBrowser,
-  timeoutMs = 180_000
+  origin = DEFAULT_INTRANET_ORIGIN, fetchImpl = globalThis.fetch, openBrowser, timeoutMs = 180_000, signal
 } = {}) {
   const base = assertIntranetOrigin(origin)
   const state = randomBytes(16).toString('hex')
-  const server = createServer((req, res) => {
-    const u = new URL(req.url, 'http://127.0.0.1')
-    if (u.pathname !== '/callback' || u.searchParams.get('state') !== state || !u.searchParams.get('code')) {
-      res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' })
-      res.end('invalid callback')
-      return
-    }
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-    res.end('<html><body>登录成功，可关闭此窗口。</body></html>')
-    resolveCallback({ code: u.searchParams.get('code'), redirectUri })
-  })
-  let resolveCallback
-  const callback = new Promise(resolve => { resolveCallback = resolve })
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  const port = server.address().port
-  const redirectUri = `http://127.0.0.1:${port}/callback`
-  const authorizeURL = `${base}/ai/oauth/authorize?redirect_uri=${encodeURIComponent(redirectUri)}` +
-    `&state=${encodeURIComponent(state)}&client=dsh-desktop`
-  const timer = setTimeout(() => resolveCallback(null), timeoutMs)
+  let accepted = false
+  const server = createServer()
   try {
-    if (openBrowser) await openBrowser(authorizeURL)
-    else execFile('xdg-open', [authorizeURL], () => {})
-    const result = await callback
-    if (!result) throw fail('E_TIMEOUT', 'Intranet authorization timed out')
-    const agentKey = await exchangeCode({ origin: base, ...result, fetchImpl })
-    return { agentKey, authorizeURL }
+    return await bounded(signal, timeoutMs, async active => {
+      await new Promise((resolve, reject) => {
+        server.once('error', () => reject(fail('E_LISTEN', 'Callback unavailable')))
+        server.listen({ port: 0, host: '127.0.0.1', signal: active }, resolve)
+      })
+      if (active.aborted) return
+      const redirectUri = `http://127.0.0.1:${server.address().port}/callback`
+      const authorizeURL = `${base}/ai/oauth/authorize?redirect_uri=${encodeURIComponent(redirectUri)}&state=${state}&client=dsh-desktop`
+      const callback = new Promise(resolve => server.on('request', (req, res) => {
+        const params = new URLSearchParams(req.url.slice('/callback?'.length))
+        const code = params.get('code')
+        const valid = !accepted && req.method === 'GET' && req.url.startsWith('/callback?') &&
+          req.headers.host === new URL(redirectUri).host && params.getAll('state').length === 1 &&
+          params.get('state') === state && params.getAll('code').length === 1 && code
+        res.writeHead(valid ? 200 : 400, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', connection: 'close' })
+        res.end(valid ? '已收到回调，请返回客户端查看登录结果。Callback received. Check the desktop app.' : 'Invalid callback')
+        if (valid) { accepted = true; resolve(code) }
+      }))
+      try {
+        if (openBrowser) await openBrowser(authorizeURL)
+        else await new Promise((resolve, reject) => execFile('xdg-open', [authorizeURL], { signal: active }, err => err ? reject(err) : resolve()))
+      } catch { throw fail('E_BROWSER', 'Cannot open browser') }
+      const code = await callback
+      const agentKey = await exchangeCode({ origin: base, code, redirectUri, fetchImpl, signal: active })
+      return { agentKey, authorizeURL }
+    })
   } finally {
-    clearTimeout(timer)
-    await new Promise(resolve => server.close(resolve))
+    server.close()
+    server.closeAllConnections()
   }
 }
 
-/** 设备码模式：返回 userCode/authorizeURL 并轮询换取 AGENT Key。 */
 export async function deviceAuth({
-  origin = DEFAULT_INTRANET_ORIGIN,
-  fetchImpl = globalThis.fetch,
-  pollIntervalMs = 5000,
-  timeoutMs = 300_000
+  origin = DEFAULT_INTRANET_ORIGIN, fetchImpl = globalThis.fetch, pollIntervalMs = 5000,
+  timeoutMs = 300_000, signal, onCode
 } = {}) {
   const base = assertIntranetOrigin(origin)
-  const started = await postJSON(fetchImpl, base + '/ai/oauth/device/start', {}, timeoutMs)
-  if (!started.deviceCode || !started.userCode) throw fail('E_DEVICE', 'Invalid device start response')
-  const interval = started.interval > 0 ? Math.min(started.interval * 1000, 30_000) : pollIntervalMs
-  const deadline = Date.now() + Math.min(started.expiresIn > 0 ? started.expiresIn * 1000 : timeoutMs, timeoutMs)
-  const authorizeURL = `${base}/ai/oauth/authorize?mode=device`
-  while (Date.now() < deadline) {
-    const res = await fetchImpl(base + '/ai/oauth/device/token', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ deviceCode: started.deviceCode })
-    })
-    const text = await res.text()
-    if (res.ok) {
-      let out
-      try { out = JSON.parse(text) } catch { throw fail('E_AUTH_JSON', 'Invalid device token JSON') }
-      if (typeof out.accessToken === 'string' && out.accessToken.trim()) {
-        return { agentKey: out.accessToken.trim(), userCode: started.userCode, authorizeURL }
+  return bounded(signal, timeoutMs, async active => {
+    const started = await postJSON(fetchImpl, base + '/ai/oauth/device/start', {}, active)
+    if (!started.deviceCode || typeof started.userCode !== 'string' || !/^[A-Z0-9]{8}$/.test(started.userCode)) {
+      throw fail('E_DEVICE', 'Invalid device response')
+    }
+    const interval = started.interval > 0 ? Math.min(started.interval * 1000, 30_000) : pollIntervalMs
+    const authorizeURL = base + '/ai/oauth/authorize?mode=device'
+    return bounded(active, started.expiresIn > 0 ? started.expiresIn * 1000 : timeoutMs, async poll => {
+      try { await onCode?.(started.userCode, authorizeURL) }
+      catch { throw fail('E_BROWSER', 'Cannot open authorization page') }
+      while (!poll.aborted) {
+        const data = await postJSON(fetchImpl, base + '/ai/oauth/device/token', { deviceCode: started.deviceCode }, poll, true)
+        if (data) return { agentKey: token(data), userCode: started.userCode, authorizeURL }
+        await sleep(interval, undefined, { signal: poll })
       }
-      throw fail('E_NO_TOKEN', 'Device token response missing accessToken')
-    }
-    if (!text.includes('authorization_pending')) {
-      throw fail('E_AUTH_HTTP', `Device token HTTP ${res.status}: ${text}`)
-    }
-    await new Promise(resolve => setTimeout(resolve, interval))
-  }
-  throw fail('E_TIMEOUT', 'Device authorization timed out')
+      throw fail('E_CANCEL', 'Cancelled')
+    })
+  })
 }
 
 /** 将 AGENT Key 注入内网 dsh-market 插件；Key 仅存在于返回闭包内。 */

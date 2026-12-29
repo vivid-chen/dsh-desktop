@@ -14,6 +14,7 @@ export type WindowsMenuName = (typeof windowsMenuNames)[number]
 export type EditingKey = { keyCode: string; modifiers: Array<'control'> }
 
 export interface WindowsMenuActions {
+  account?: MenuItemConstructorOptions
   run(command: DesktopMenuCommand): void
   sendEditingKey(key: EditingKey): void
 }
@@ -107,6 +108,7 @@ export function windowsMenuTemplate(
     command('check-for-updates', text.update, 'Ctrl+U'),
     command('about', text.about.replace('{app}', () => appName)),
     command('explore-enterprise', text.enterprise),
+    ...(actions.account ? [actions.account] : []),
     { type: 'separator' },
     command('quit', text.exit)
   ]

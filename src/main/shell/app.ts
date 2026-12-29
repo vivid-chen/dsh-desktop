@@ -43,6 +43,7 @@ import { updateText } from '../../shared/desktop-update-messages'
 import { desktopDailyText } from '../../shared/desktop-daily-messages'
 import { desktopMenuMessages } from './menu-messages'
 import { usesDesktopCaption, type DesktopMenuCommand } from '../../shared/desktop-menu'
+import { createIntranetAccount } from '../enterprise/intranet-account'
 import { parseWindowsMenuRequest, windowsMenuTemplate } from '../windows-menu'
 import { applyMacosWindowBackdrop } from '../macos-window-backdrop'
 import { desktopWindowChrome, windowsChromeBackground, windowsTitleBarOverlay } from './window-chrome'
@@ -1396,6 +1397,11 @@ async function main(): Promise<void> {
     assertMain(event)
     return { ok: await restartDesktop() }
   })
+  const intranetAccount = createIntranetAccount(process.platform, safeMode, {
+    open: url => shell.openExternal(url),
+    show: options => dialog.showMessageBox(options)
+  })
+  if (intranetAccount) app.once('will-quit', intranetAccount.dispose)
   ipcMain.removeHandler('desktop-titlebar:popup-menu')
   ipcMain.handle('desktop-titlebar:popup-menu', (event, name: unknown, x: unknown, y: unknown) => {
     const owner = assertMain(event)
@@ -1403,6 +1409,7 @@ async function main(): Promise<void> {
     const request = parseWindowsMenuRequest(name, x, y)
     const zoomFactor = owner.webContents.getZoomFactor()
     const template = windowsMenuTemplate(request.name, menuLocale, zoomFactor, {
+      account: intranetAccount?.menu(menuLocale),
       run: command => { void runWindowsCaptionCommand(owner, command).catch((error: unknown) => { console.error(error) }) },
       sendEditingKey: key => { shortcuts?.sendEditingKey(key.keyCode, key.modifiers) }
     }, app.name)
@@ -1581,6 +1588,7 @@ async function main(): Promise<void> {
   const finishQuit = (): void => {
     if (quitting) return
     quitting = true
+    intranetAccount?.dispose()
     quitConfirmation.dispose()
     crashUpload.markCleanExit()
     if (windowsTray !== undefined && !windowsTray.isDestroyed()) windowsTray.destroy()
