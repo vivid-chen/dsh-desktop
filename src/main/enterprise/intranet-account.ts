@@ -4,6 +4,8 @@ import { startRelay } from './intranet-relay'
 import type { MenuItemConstructorOptions, MessageBoxOptions } from 'electron'
 import type { intranetStorage } from './intranet-storage'
 import { presentCatalog, queryModels } from './intranet-models'
+import { createKnowledgeClient } from './intranet-knowledge'
+import { requestKnowledge } from './intranet-mcp'
 import { desktopLocale } from '../../shared/desktop-locale'
 import { loopbackAuth, deviceAuth, createAuthenticatedMarket } from '../../../packages/dsh-desktop-intranet-auth/index.mjs'
 
@@ -46,6 +48,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
   const restored = store?.read()
   let directory: AbortController | undefined
   let current = restored ? new AbortController() : undefined
+  let knowledgeSession: AbortController | undefined
   let lastActive = restored?.lastActive ?? 0
   let operations = 0
   let expired = false
@@ -76,6 +79,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     discovery?.abort()
     discovery = undefined
     clearTimeout(deadline)
+    if (knowledgeSession) scheduleIdle()
     relay?.close()
     relay = undefined
     notify(null)
@@ -83,7 +87,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
 
   function scheduleIdle() {
     clearTimeout(deadline)
-    if (!binding || !key || operations || disposed) return
+    if ((!binding && !knowledgeSession) || !key || operations || disposed) return
     deadline = setTimeout(() => {
       checkIdle()
       scheduleIdle()
@@ -141,6 +145,8 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     expired = temporary = syncPaused = false
     removeFailed = store?.remove() === false
     grantId = undefined
+    knowledgeSession?.abort()
+    knowledgeSession = undefined
     previous?.abort()
     revoke()
   }
@@ -310,8 +316,26 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     } catch { throw new Error('Enterprise request failed') }
   }
 
+  function knowledge() {
+    checkIdle()
+    const owner = current
+    if (disposed || !key || !owner) return
+    if (!knowledgeSession) {
+      knowledgeSession = new AbortController()
+      scheduleIdle()
+    }
+    return createKnowledgeClient(knowledgeSession.signal, (operation, signal) => {
+      checkIdle()
+      if (owner !== current || disposed || signal.aborted) throw new Error('Enterprise session changed')
+      // 401 can also mean the tool is disabled. Never invalidate the entire login here.
+      return withAgent(token => requestKnowledge(token, operation, signal, host.fetchImpl))
+    })
+  }
+
   function dispose() {
     disposed = true
+    knowledgeSession?.abort()
+    knowledgeSession = undefined
     revoke()
     binding = undefined
     directory?.abort()
@@ -319,5 +343,5 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
     if (!operations) key = undefined
     if (pending || !operations) current = undefined
   }
-  return { attachHost, menu, login, clear, withAgent, withMarket, dispose }
+  return { attachHost, menu, login, clear, withAgent, withMarket, knowledge, dispose }
 }

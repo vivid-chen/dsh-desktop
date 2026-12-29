@@ -75,3 +75,87 @@ it('the native menu opens the trusted browser page, exchanges once, and logs out
   click('Sign out locally')
   await expect(account.withAgent(async () => true)).rejects.toThrow()
 })
+
+it('binds knowledge to one login and aborts pending calls even when the transport ignores cancellation', async () => {
+  const { account, host } = setup()
+  expect(account.knowledge()).toBeUndefined()
+  await account.login('device', 'zh')
+  const first = account.knowledge()
+  if (!first) throw new Error('missing client')
+  expect(Object.keys(first).sort()).toEqual(['listSpaces', 'readSection', 'search', 'signal'])
+  let release: (response: Response) => void = () => { throw new Error('missing request') }
+  host.fetchImpl.mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve }))
+  const pending = first.listSpaces(1, 5)
+  await account.login('device', 'zh')
+  expect(first.signal.aborted).toBe(true)
+  await expect(pending).rejects.toThrow()
+  const calls = host.fetchImpl.mock.calls.length
+  release(Response.json({}))
+  await expect(first.search('example', ['5'], 1)).rejects.toThrow()
+  expect(host.fetchImpl).toHaveBeenCalledTimes(calls)
+  const second = account.knowledge()
+  if (!second) throw new Error('missing client')
+  host.fetchImpl.mockResolvedValueOnce(new Response('', { status: 401 }))
+  await expect(second.readSection('5', '6', 0)).rejects.toThrow()
+  expect(account.menu('en').label).toContain('Signed in')
+  host.fetchImpl.mockImplementationOnce(() => new Promise(() => {}))
+  const work = second.listSpaces(1, 5)
+  account.dispose()
+  await expect(work).rejects.toThrow()
+  expect(second.signal.aborted).toBe(true)
+})
+
+it('expires an idle knowledge client without a model host and never persists the query', async () => {
+  vi.useFakeTimers()
+  try {
+    const write = vi.fn(() => true)
+    const account = createIntranetAccount('linux', false, {
+      ...setup().host, storage: () => ({ write, remove: () => true,
+        read: () => ({ key: 'token', lastActive: Date.now(), grantId: 'f'.repeat(32) }) })
+    })
+    const client = account?.knowledge()
+    if (!client) throw new Error('missing client')
+    expect(write).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(86400000)
+    await expect(client.search('private-query', ['2'], 1)).rejects.toThrow()
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify(write.mock.calls)).not.toContain('private-query')
+    await vi.advanceTimersByTimeAsync(30 * 86400000)
+    expect(client.signal.aborted).toBe(true)
+    expect(account?.knowledge()).toBeUndefined()
+  } finally { vi.useRealTimers() }
+})
+
+it('executes a scoped query under the original credential and rechecks revocation for source reads', async () => {
+  const id = '9007199254740993'
+  const hit = { spaceId: id, versionId: '2', documentId: '3', title: 'x', page: 1, ordinal: 0,
+    lineStart: 1, lineEnd: 1, text: 'a', heading: '' }
+  const fetchImpl = vi.fn<typeof fetch>()
+  const account = createIntranetAccount('linux', false, {
+    ...setup().host, fetchImpl, storage: () => ({ write: () => true, remove: () => true,
+      read: () => ({ key: 'fake-token', lastActive: Date.now(), grantId: 'a'.repeat(32) }) })
+  })
+  const client = account?.knowledge()
+  if (!client) throw new Error('missing client')
+  const initialize = () => Response.json({ jsonrpc: '2.0', id: 1, result: { protocolVersion: '2025-06-18',
+    capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'ai-mcp', version: '1.0' } } })
+  fetchImpl.mockResolvedValueOnce(initialize()).mockResolvedValueOnce(new Response(null, { status: 202 }))
+    .mockResolvedValueOnce(Response.json({ jsonrpc: '2.0', id: 2, result: { isError: false,
+      content: [{ type: 'text', text: JSON.stringify({ degraded: false, hits: [hit] }) }] } }))
+    .mockResolvedValueOnce(initialize()).mockResolvedValueOnce(new Response(null, { status: 202 }))
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+  const selected = [id]
+  const query = client.search('question', selected, 2)
+  selected[0] = '4'
+  expect((await query).hits).toEqual([hit])
+  await expect(client.readSection(id, '2', 0)).rejects.toThrow()
+  expect(fetchImpl).toHaveBeenCalledTimes(6)
+  for (const [, options] of fetchImpl.mock.calls) {
+    const headers = new Headers(options?.headers)
+    expect(headers.get('X-AI-KB-Spaces')).toBe(id)
+    expect(headers.get('Authorization')).toBe('Bearer fake-token')
+  }
+  expect(client.signal.aborted).toBe(false)
+  account?.clear()
+  expect(client.signal.aborted).toBe(true)
+})
