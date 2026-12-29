@@ -1,11 +1,12 @@
 import type { MenuItemConstructorOptions, MessageBoxOptions } from 'electron'
 import type { intranetStorage } from './intranet-storage'
+import { presentCatalog, queryModels } from './intranet-models'
 import { desktopLocale } from '../../shared/desktop-locale'
 import { loopbackAuth, deviceAuth, createAuthenticatedMarket } from '../../../packages/dsh-desktop-intranet-auth/index.mjs'
 
 const messages = {
   zh: {
-    title: '企业账号', idle: '未登录', active: '已登录', pending: '等待授权',
+    models: '查看企业模型…', title: '企业账号', idle: '未登录', active: '已登录', pending: '等待授权',
     browser: '在浏览器登录…', device: '使用设备码登录…', cancel: '取消登录', hide: '后台等待',
     switch: '切换账号…', logout: '退出本机账号', done: '已登录。连续 30 天未使用企业账号时需重新登录。',
     paused: '安全存储暂不可用，解锁后下次使用时重试', removeFailed: '未能清除本机记录，请检查应用目录写权限',
@@ -14,7 +15,7 @@ const messages = {
     enter: '请在打开的授权页输入此设备码，核对账号后确认。', ok: '知道了'
   },
   en: {
-    title: 'Enterprise account', idle: 'Signed out', active: 'Signed in', pending: 'Waiting for approval',
+    models: 'View enterprise models…', title: 'Enterprise account', idle: 'Signed out', active: 'Signed in', pending: 'Waiting for approval',
     browser: 'Sign in with browser…', device: 'Sign in with device code…', cancel: 'Cancel sign-in', hide: 'Wait in background',
     switch: 'Switch account…', logout: 'Sign out locally', done: 'Signed in. Sign in again after 30 days of inactivity.',
     paused: 'Secure storage paused. Retry on next use after unlocking.', removeFailed: 'Could not clear saved login. Check app directory permissions.',
@@ -40,6 +41,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
   const store = host.storage?.()
   const now = host.now ?? Date.now
   const restored = store?.read()
+  let directory: AbortController | undefined
   let current = restored ? new AbortController() : undefined
   let lastActive = restored?.lastActive ?? 0
   let operations = 0
@@ -54,6 +56,8 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
 
   function clear() {
     if (disposed) return
+    directory?.abort()
+    directory = undefined
     const previous = current
     current = key = code = undefined
     pending = false
@@ -120,6 +124,29 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
       signal: session.signal, buttons: [text.ok] }).catch(() => { /* Window may be shutting down. */ })
   }
 
+  async function viewModels(locale: string, owner: AbortController) {
+    checkIdle()
+    if (disposed || !key || current !== owner || directory) return
+    const request = directory = new AbortController()
+    try {
+      while (!request.signal.aborted && current === owner) {
+        const result = await withAgent((token, session) =>
+          queryModels(token, AbortSignal.any([request.signal, session]), host.fetchImpl))
+        if (disposed || request.signal.aborted || current !== owner) return
+        if (result.kind === 'expired') {
+          directory = undefined
+          clear()
+          directory = request
+        }
+        if (!await presentCatalog(locale, result, request.signal, options => host.show(options))) return
+      }
+    } catch {
+      // A session switch or a closed native dialog must not surface old data.
+    } finally {
+      if (directory === request) directory = undefined
+    }
+  }
+
   function menu(locale: string): MenuItemConstructorOptions {
     const text = copy(locale)
     checkIdle()
@@ -130,7 +157,11 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
           { label: key ? text.switch : text.browser, click: () => { void login('browser', locale) } },
           { label: text.device, click: () => { void login('device', locale) } }
         ]
-    if (key) submenu.push({ label: text.logout, click: clear })
+    const owner = current
+    if (key && owner) {
+      submenu.unshift({ label: text.models, enabled: !directory, click: () => { void viewModels(locale, owner) } })
+      submenu.push({ label: text.logout, click: clear })
+    }
     const warning = removeFailed ? text.removeFailed : temporary ? text.temporary : syncPaused ? text.paused : undefined
     return { label: [text.title, state, code, warning].filter(Boolean).join(' · '), submenu }
   }
@@ -191,6 +222,7 @@ export function createIntranetAccount(platform: string, safeMode: boolean, host:
 
   function dispose() {
     disposed = true
+    directory?.abort()
     if (pending) current?.abort()
     if (!operations) key = undefined
     if (pending || !operations) current = undefined
