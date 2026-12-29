@@ -22,12 +22,13 @@ export function assertIntranetBaseUrl(raw) {
   let url
   try { url = new URL(base) } catch { throw fail('E_BASE_URL', 'Invalid intranet market URL') }
   const host = url.hostname.toLowerCase()
-  const allowed = (host === '192.168.6.233' && url.protocol === 'https:') ||
+  const allowed = url.origin === new URL(DEFAULT_INTRANET_BASE_URL).origin ||
     (isLoopback(host) && (url.protocol === 'http:' || url.protocol === 'https:'))
-  if (!allowed || url.username || url.password) {
-    throw fail('E_PUBLIC_SOURCE', `Market source must be intranet: ${base}`)
+  if (!allowed || url.username || url.password || url.search || url.hash ||
+      !['/ai/market', '/ai/market/'].includes(url.pathname)) {
+    throw fail('E_PUBLIC_SOURCE', 'Market source must be intranet')
   }
-  return url.href.endsWith('/') ? url.href : url.href + '/'
+  return url.origin + '/ai/market/'
 }
 
 export function isValidPluginName(name) {
@@ -36,11 +37,55 @@ export function isValidPluginName(name) {
 }
 
 export function resolveArtifactUrl({ baseUrl = DEFAULT_INTRANET_BASE_URL, name, version }) {
-  assertIntranetBaseUrl(baseUrl)
   if (!isValidPluginName(name)) throw fail('E_PLUGIN_NAME', 'Invalid plugin name')
-  if (typeof version !== 'string' || !version.trim()) throw fail('E_VERSION', 'Invalid plugin version')
+  if (typeof version !== 'string' || !/^[a-z0-9][a-z0-9._+-]{0,127}$/i.test(version)) {
+    throw fail('E_VERSION', 'Invalid plugin version')
+  }
   const base = assertIntranetBaseUrl(baseUrl)
   return `${base}artifacts/${encodeURIComponent(name)}/${encodeURIComponent(version.trim())}?platform=linux_amd64`
+}
+
+// Apply the same deadline to headers and body, including transports that ignore abort.
+async function fetchBytes(url, fetchImpl, timeoutMs, limit, headers) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(fail('E_TIMEOUT', 'Market timeout')), timeoutMs)
+  const deadline = new Promise((_, reject) => {
+    controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true })
+  })
+  let reader
+  try {
+    const response = await Promise.race([deadline, fetchImpl(url, {
+      method: 'GET', headers, signal: controller.signal, redirect: 'error', credentials: 'omit', cache: 'no-store'
+    })])
+    if (!response || response.redirected || (response.url && response.url !== url)) {
+      throw fail('E_HTTP', 'Unexpected market response')
+    }
+    if (headers && [401, 403].includes(response.status)) throw fail('E_UNAUTHORIZED', 'Artifact download denied')
+    if (response.status !== 200 || !response.body) throw fail(headers ? 'E_HTTP' : 'E_INDEX_HTTP', 'Market request failed')
+    const tooLarge = () => fail('E_TOO_LARGE', 'Market response exceeds size limit')
+    if (Number(response.headers.get('content-length')) > limit) throw tooLarge()
+    reader = response.body.getReader()
+    let size = 0
+    const chunks = []
+    for (;;) {
+      const { done, value } = await Promise.race([deadline, reader.read()])
+      if (done) break
+      size += value.byteLength
+      if (size > limit) throw tooLarge()
+      chunks.push(value)
+    }
+    const bytes = new Uint8Array(size)
+    let offset = 0
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset)
+      offset += chunk.byteLength
+    }
+    return { bytes, url, contentType: response.headers.get('content-type') }
+  } finally {
+    clearTimeout(timer)
+    controller.abort()
+    void reader?.cancel().catch(() => {})
+  }
 }
 
 /** 匿名读取 Format-1 索引；返回规范化的插件/版本列表。 */
@@ -51,20 +96,10 @@ export async function listPlugins({
 } = {}) {
   const base = assertIntranetBaseUrl(baseUrl)
   const url = new URL('linux/index.json', base).href
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  let response
-  try {
-    // 索引与签名匿名：不携带 Authorization，不向第三方镜像转发地址。
-    response = await fetchImpl(url, { method: 'GET', signal: controller.signal })
-  } finally {
-    clearTimeout(timer)
-  }
-  if (!response || response.status !== 200) {
-    throw fail('E_INDEX_HTTP', `Market index HTTP ${response ? response.status : 0}`)
-  }
+  const { bytes } = await fetchBytes(url, fetchImpl, timeoutMs, 2 * 1024 * 1024)
   let doc
-  try { doc = await response.json() } catch { throw fail('E_INDEX_JSON', 'Invalid market index JSON') }
+  try { doc = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) }
+  catch { throw fail('E_INDEX_JSON', 'Invalid market index JSON') }
   return normalizeFormat1(doc)
 }
 
@@ -81,7 +116,9 @@ export function normalizeFormat1(doc) {
     for (const v of plugin.versions) {
       if (!v || typeof v.version !== 'string' || !v.version.trim() ||
           typeof v.publishTimestamp !== 'number' || !Number.isFinite(v.publishTimestamp) ||
-          !v.source || v.source.type !== 'npm') {
+          !v.source || v.source.type !== 'npm' || [plugin, v, v.source].some(item =>
+            (item.platform !== undefined && item.platform !== 'linux_amd64') ||
+            (item.format !== undefined && item.format !== 'dsh_npm'))) {
         continue
       }
       versions.push({ version: v.version, publishTimestamp: v.publishTimestamp, source: { type: 'npm' } })
@@ -110,27 +147,6 @@ export async function downloadArtifact({
   const key = typeof agentKey === 'string' ? agentKey.trim() : ''
   if (!key) throw fail('E_NO_KEY', 'AGENT Key is required to download artifacts')
   const url = resolveArtifactUrl({ baseUrl, name, version })
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  let response
-  try {
-    response = await fetchImpl(url, {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${key}` },
-      signal: controller.signal
-    })
-  } finally {
-    clearTimeout(timer)
-  }
-  if (!response) throw fail('E_HTTP', 'No response from artifact endpoint')
-  if (response.status === 401 || response.status === 403) {
-    throw fail('E_UNAUTHORIZED', `Artifact download denied: HTTP ${response.status}`)
-  }
-  if (response.status !== 200) throw fail('E_HTTP', `Artifact download HTTP ${response.status}`)
-  if (response.headers && Number(response.headers.get('content-length')) > maxBytes) {
-    throw fail('E_TOO_LARGE', 'Artifact exceeds size limit')
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  if (bytes.byteLength > maxBytes) throw fail('E_TOO_LARGE', 'Artifact exceeds size limit')
-  return { bytes, url, contentType: response.headers ? response.headers.get('content-type') : null }
+  const limit = Number.isSafeInteger(maxBytes) && maxBytes > 0 ? Math.min(MAX_ARTIFACT_BYTES, maxBytes) : 0
+  return fetchBytes(url, fetchImpl, timeoutMs, limit, { Authorization: `Bearer ${key}` })
 }

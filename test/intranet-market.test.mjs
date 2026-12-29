@@ -98,4 +98,23 @@ describe('intranet dsh-market plugin (feat-064 T09)', () => {
       .toBe('https://192.168.6.233:8443/ai/market/artifacts/csv-tools/0.1.0?platform=linux_amd64')
     expect(() => resolveArtifactUrl({ name: 'foo/bar', version: '0.1.0' })).toThrow()
   })
+
+  it('limits streamed bodies, rejects redirects and CWD/traversal versions', async () => {
+    const options = { name: 'demo', version: '1.0.0', agentKey: 'synthetic' }
+    for (const version of ['..', 'a/b', 'a?b', '1\\a']) {
+      expect(() => resolveArtifactUrl({ ...options, version })).toThrow()
+    }
+    await expect(downloadArtifact({ ...options, maxBytes: 1, fetchImpl: async () => new Response('large') }))
+      .rejects.toMatchObject({ code: 'E_TOO_LARGE' })
+    const stalled = async () => new Response(new ReadableStream({ start() {} }))
+    await expect(downloadArtifact({ ...options, timeoutMs: 10, fetchImpl: stalled })).rejects.toThrow()
+    await expect(listPlugins({ timeoutMs: 10, fetchImpl: stalled })).rejects.toThrow()
+    await expect(downloadArtifact({ ...options, fetchImpl: async (_, init) => {
+      expect(init.redirect).toBe('error')
+      return new Response('x')
+    } })).resolves.toMatchObject({ bytes: expect.any(Uint8Array) })
+    await expect(downloadArtifact({ ...options, fetchImpl: async () => new Response(null, { status: 302 }) })).rejects.toThrow()
+    await expect(downloadArtifact({ ...options, baseUrl: 'https://192.168.6.233:9090/ai/market/' })).rejects.toThrow()
+    await expect(listPlugins({ fetchImpl: async () => new Response(null, { status: 302 }) })).rejects.toThrow()
+  })
 })

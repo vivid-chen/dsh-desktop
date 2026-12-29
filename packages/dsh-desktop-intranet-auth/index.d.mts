@@ -15,6 +15,11 @@ export function deviceAuth(options?: Options & {
 }): Promise<Result & { userCode: string }>
 export function createAuthenticatedMarket(options: Pick<Options, 'origin' | 'fetchImpl'> & { agentKey: string }): {
   baseUrl: string
-  listPlugins(): Promise<unknown[]>
+  listPlugins(): Promise<{
+    name: string
+    title?: string
+    description?: string
+    versions: { version: string, publishTimestamp: number, source: { type: 'npm' } }[]
+  }[]>
   downloadArtifact(name: string, version: string): Promise<{ bytes: Uint8Array }>
 }
