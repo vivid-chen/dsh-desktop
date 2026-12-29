@@ -132,6 +132,13 @@ export function mountBootCover(href: string, options: BootCoverOptions): BootCov
       display:block;
       object-fit:contain;
     }
+    .brand { position: fixed; bottom: clamp(24px, 7vh, 64px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; pointer-events: none; }
+    .brand img { display: block; object-fit: contain; }
+    .brand span { position: relative; width: 14px; height: 14px; }
+    .brand span::before, .brand span::after { content: ''; position: absolute; inset: 0 6.5px; background: #868b93; transform: rotate(45deg); }
+    .brand span::after { transform: rotate(-45deg); }
+    @media (max-height: 360px), (max-width: 240px) { .brand { display: none; } }
+    :host([data-stalled]) .brand { display: none; }
     .startupCopy { position:absolute; display:grid; gap:12px; width:1px; height:1px; padding:0; overflow:hidden; clip-path:inset(50%); }
     :host([data-stalled]) .startupCopy {
       top:calc(50% + 28px); left:32px; right:32px; width:auto; height:auto;
@@ -164,7 +171,22 @@ export function mountBootCover(href: string, options: BootCoverOptions): BootCov
   }
   relabel()
   copy.append(title, status)
-  panel.append(markFrame, copy)
+  const brand = doc.createElement('div')
+  brand.className = 'brand'
+  brand.setAttribute('role', 'img')
+  brand.setAttribute('aria-label', 'DSH × CSSRC')
+  const logo = (name: string, width: number, height: number): HTMLImageElement => {
+    const image = doc.createElement('img')
+    image.src = 'dsh-desktop://desktop/' + name
+    image.width = width
+    image.height = height
+    image.alt = ''
+    return image
+  }
+  const separator = doc.createElement('span')
+  separator.setAttribute('aria-hidden', 'true')
+  brand.append(logo('logo-light.png', 49, 28), separator, logo('cssrc-logo.svg', 34, 34))
+  panel.append(markFrame, copy, brand)
   shadow.append(style, panel)
 
   let failureHeld = false

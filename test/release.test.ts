@@ -220,6 +220,9 @@ describe('GitHub release contract', () => {
       from: 'build/splash.html',
       to: 'splash.html'
     })
+    for (const file of ['logo-light.png', 'cssrc-logo.svg']) {
+      expect(packageJson.build.extraResources).toContainEqual({ from: 'build/' + file, to: file })
+    }
     expect(packageJson.build.extraResources).toContainEqual({
       from: 'build/startup-whale.gif',
       to: 'startup-whale.gif'

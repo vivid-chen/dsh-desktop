@@ -460,6 +460,14 @@
         "to": "splash.html"
       },
       {
+        "from": "build/logo-light.png",
+        "to": "logo-light.png"
+      },
+      {
+        "from": "build/cssrc-logo.svg",
+        "to": "cssrc-logo.svg"
+      },
+      {
         "from": "build/startup-whale.gif",
         "to": "startup-whale.gif"
       },

@@ -111,7 +111,15 @@ describe('boot cover lifecycle', () => {
     const shadow = first?.shadowRoot
     expect(shadow?.querySelector('h1')?.textContent).toBe('Starting DSH Desktop')
     expect(shadow?.querySelector('img.mark')?.getAttribute('src')).toBe(BOOT_COVER_MARK_URL)
-    expect(shadow?.querySelectorAll('img')).toHaveLength(1)
+    expect(shadow?.querySelectorAll('img.mark')).toHaveLength(1)
+    expect(shadow?.querySelectorAll('img')).toHaveLength(3)
+    const brand = shadow?.querySelector('.brand')
+    expect(brand?.getAttribute('role')).toBe('img')
+    expect(brand?.getAttribute('aria-label')).toBe('DSH × CSSRC')
+    expect(Array.from(brand!.querySelectorAll('img'), image => image.src)).toEqual([
+      'dsh-desktop://desktop/logo-light.png', 'dsh-desktop://desktop/cssrc-logo.svg'
+    ])
+    expect(shadow?.querySelector('style')?.textContent).toContain(':host([data-stalled]) .brand { display: none; }')
     expect(BOOT_COVER_MARK_URL).toBe('dsh-desktop://desktop/startup-whale.gif')
     expect(shadow?.querySelector('.markFrame')?.getAttribute('aria-hidden')).toBe('true')
 

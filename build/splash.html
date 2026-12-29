@@ -19,6 +19,12 @@
       }
       .markFrame { display: grid; place-items: center; width: 100%; transform: translateY(-80px); }
       .mark { display: block; width: min(280px, 100%); height: auto; object-fit: contain; }
+      .brand { position: fixed; bottom: clamp(24px, 7vh, 64px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; pointer-events: none; }
+      .brand img { display: block; object-fit: contain; }
+      .brand span { position: relative; width: 14px; height: 14px; }
+      .brand span::before, .brand span::after { content: ''; position: absolute; inset: 0 6.5px; background: #868b93; transform: rotate(45deg); }
+      .brand span::after { transform: rotate(-45deg); }
+      @media (max-height: 360px), (max-width: 240px) { .brand { display: none; } }
     </style>
   </head>
   <body>
@@ -26,6 +32,11 @@
       <div class="markFrame" aria-hidden="true">
         <!-- Original animation, including its embedded caption, is preserved byte-for-byte. -->
         <img class="mark" src="startup-whale.gif" width="480" height="276" alt="" />
+      </div>
+      <div class="brand" role="img" aria-label="DSH × CSSRC">
+        <img src="logo-light.png" width="49" height="28" alt="" />
+        <span aria-hidden="true"></span>
+        <img src="cssrc-logo.svg" width="34" height="34" alt="" />
       </div>
     </main>
     <script>
