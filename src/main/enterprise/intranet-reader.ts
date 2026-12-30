@@ -1,4 +1,5 @@
-import type { KnowledgeClient, KnowledgeHit } from './intranet-knowledge'
+import type { WikiPage } from './intranet-wiki'
+import { checkedSpaceIds, type KnowledgeClient, type KnowledgeHit } from './intranet-knowledge'
 
 interface Frame { url: string }
 export function ownsReader(owner: { mainFrame: Frame, getURL(): string },
@@ -22,62 +23,128 @@ export interface CitationScope {
   set(ids: string[]): void
 }
 
+type Key = Pick<KnowledgeHit, 'spaceId' | 'documentId' | 'versionId' | 'ordinal'>
+type View =
+  | { kind: 'search' | 'article', keys: Key[] }
+  | { kind: 'directory', spaceId: string, pages: WikiPage[], page: number, total: number }
+  | { kind: 'relations', spaceId: string, pages: WikiPage[], origin: Key }
+
+function card({ title, revisionNo, pageType }: WikiPage) {
+  return { title, revisionNo, pageType }
+}
+
 export function createReader(client: KnowledgeClient, scope?: CitationScope) {
   const shown = new Set<string>()
+  let chosen: string[] = []
   let revision = 0
   let closed = false
   let pending: AbortController | undefined
-  let keys: Pick<KnowledgeHit, 'spaceId' | 'documentId' | 'versionId' | 'ordinal'>[] = []
+  let view: View | undefined
   function reset() {
     pending?.abort()
-    keys = []
+    view = undefined
     revision++
   }
   async function invoke(...[action, ...args]: unknown[]) {
     check(!closed && !client.signal.aborted && !scope?.signal.aborted)
     if (action === 'selection' && !args.length) return { ids: scope?.get() ?? null }
+    const [first, second] = args
     if (action === 'apply') {
-      const ids = args[0]
-      check(scope && args.length === 1 && Array.isArray(ids) && ids.length <= 200 && new Set(ids).size === ids.length)
+      check(scope && args.length === 1 && Array.isArray(first))
       const previous = new Set(scope.get())
-      check(ids.every(id => typeof id === 'string' && (shown.has(id) || previous.has(id))))
-      scope.set([...ids])
+      const ids = checkedSpaceIds(first)
+      check(ids.every(id => shown.has(id) || previous.has(id)))
+      scope.set(ids)
       return
     }
-    if (action === 'reset' && !args.length) return reset()
-    const [first, second] = args
+    if (action === 'reset' && !args.length) {
+      chosen = []
+      return reset()
+    }
+    if (action === 'choose') {
+      reset()
+      chosen = []
+      check(!scope && args.length === 1 && Array.isArray(first))
+      const ids = checkedSpaceIds(first)
+      check(ids.every(id => shown.has(id)))
+      chosen = ids
+      return
+    }
+    const current = view
+    const indexed = args.length === 2 && first === revision
     if (action === 'readSection') pending?.abort()
     else reset()
     const operation = pending = new AbortController()
     const signal = AbortSignal.any([operation.signal, client.signal])
     try {
       if (action === 'listSpaces') {
+        chosen = []
         check(args.length === 1 && typeof first === 'number' && Number.isInteger(first) && first > 0 && first <= 2147483647)
         const page = await client.listSpaces(first, 20, signal)
-        check(!signal.aborted)
-        if (scope) for (const item of page.spaces) shown.add(item.spaceId)
+        check(!signal.aborted && !scope?.signal.aborted)
+        if (!page.total) shown.clear()
+        for (const item of page.spaces) shown.add(item.spaceId)
         return page
       }
+      check(!scope && chosen.length)
       if (action === 'search') {
         check(args.length === 2 && typeof first === 'string' && first.trim() && first.length <= 512
-          && Array.isArray(second) && second.length > 0 && second.length <= 200 && new Set(second).size === second.length
-          && second.every(id => typeof id === 'string' && /^[1-9]\d{0,18}$/.test(id) && BigInt(id) <= 9223372036854775807n))
-        const result = await client.search(first, second, 10, signal)
+          && Array.isArray(second) && second.length === chosen.length && chosen.every((id, i) => second[i] === id))
+        const result = await client.search(first, chosen, 10, signal)
         check(!signal.aborted)
-        keys = result.hits.map(({ spaceId, documentId, versionId, ordinal }) => ({ spaceId, documentId, versionId, ordinal }))
+        const keys = result.hits.map(({ spaceId, documentId, versionId, ordinal }) => ({ spaceId, documentId, versionId, ordinal }))
+        view = { kind: 'search', keys }
         return { revision, degraded: result.degraded, hits: result.hits.map(h =>
           ({ ...display(h), spaceId: h.spaceId, preview: Array.from(h.text).slice(0, 180).join('') })) }
       }
-      check(action === 'readSection' && args.length === 2 && first === revision && typeof second === 'number' && Number.isInteger(second))
-      const key = keys[second]
-      check(key)
+      if (action === 'browseWiki' || action === 'turnWiki') {
+        const [spaceId] = chosen
+        check(spaceId && chosen.length === 1 && client.wikiList)
+        let page = 1
+        if (action === 'browseWiki') check(!args.length)
+        else {
+          check(indexed && current?.kind === 'directory' && (second === 1 || second === -1))
+          page = current.page + second
+          check(page > 0 && (page - 1) * 20 < current.total)
+        }
+        const data = await client.wikiList(spaceId, page, signal)
+        check(!signal.aborted)
+        view = { kind: 'directory', spaceId, ...data }
+        return { revision, page, total: data.total, pages: data.pages.map(card) }
+      }
+      check(indexed && current && typeof second === 'number' && Number.isInteger(second) && second >= 0)
+      if (action === 'openWiki') {
+        check(current.kind === 'directory' || current.kind === 'relations')
+        const { spaceId } = current
+        const page = current.pages[second]
+        check(page && chosen.includes(spaceId) && client.wikiDetail)
+        const { markdown, sources } = await client.wikiDetail(spaceId, page, signal)
+        check(!signal.aborted && (current.kind !== 'relations' || sources.some(s =>
+          s.documentId === current.origin.documentId && s.versionId === current.origin.versionId)))
+        view = { kind: 'article', keys: sources.map(source => ({ ...source, spaceId })) }
+        return { revision, page: card(page), markdown, sourceCount: sources.length }
+      }
+      check(current.kind === 'search' || current.kind === 'article')
+      const key = current.keys[second]
+      check(key && chosen.includes(key.spaceId))
+      if (action === 'relations') {
+        check(current.kind === 'search' && client.relations)
+        const { relations, pages } = await client.relations(key.spaceId, key.documentId, key.versionId, signal)
+        check(!signal.aborted)
+        view = { kind: 'relations', spaceId: key.spaceId, pages, origin: key }
+        return { revision, relations: relations.map(({ type, title }) => ({ type, title })), pages: pages.map(card) }
+      }
+      check(action === 'readSection')
       const h = await client.readSection(key.spaceId, key.versionId, key.ordinal, signal)
       check(!signal.aborted && h.documentId === key.documentId)
       return { ...display(h), text: h.text }
     } catch {
-      if (pending === operation) reset()
+      if (pending === operation) {
+        reset()
+        if (action === 'listSpaces') shown.clear()
+      }
       throw new Error('Knowledge unavailable')
     }
   }
-  return { invoke, close() { closed = true; reset() } }
+  return { invoke, close() { closed = true; reset(); chosen = []; shown.clear() } }
 }

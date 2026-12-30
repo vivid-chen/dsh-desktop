@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'sha256-wqGYmrlVFTf005MxZCaOpvTNV6b6D/yXplLhMkvQOmk='">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'sha256-PksppDXayS8/j8iPdK85KOxetQfzLzgUj/VACIJWKXs='">
 <title>DSH Desktop</title>
 <style>
 :root { color-scheme:light dark; --paper:#fff; --side:#f6f7f9; --ink:#20232c; --soft:#60697a; --line:#e1e5ec; --accent:#315dc6; --tint:#e6eeff; --alert:#9b5219 }
@@ -31,6 +31,16 @@ svg{width:18px;height:18px;stroke:var(--soft);stroke-width:1.7;fill:none}
 #notice{padding:18px 3px 12px;border-bottom:1px solid var(--line)}#notice.warn{color:var(--alert)}
 #empty{text-align:center;margin:auto;padding:28px 8px;color:var(--soft)}#empty svg{width:50px;height:50px;stroke:var(--accent);stroke-width:1.2;margin-bottom:12px}
 #results:empty{display:none}
+#workspace{padding-top:10px;gap:10px}#wikiHint{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#workspace button{flex:none}
+#workspace button,#results button:not(.hit){background:var(--side);color:var(--accent);margin:3px}
+#workspace button:hover:enabled,#results button:hover:enabled{background:var(--tint)}
+#results nav{display:flex;align-items:center;justify-content:space-between;padding:5px 0;color:var(--soft)}
+#results h2{margin:18px 0 8px}
+#results>p{margin:10px 0;line-height:1.75}
+#results>p small{display:inline-block;margin-right:12px;font-weight:600;color:var(--accent)}
+#results .markdown{white-space:pre-wrap;font-size:15px;line-height:1.9}
+@media(max-width:660px){#workspace{padding-top:4px}main #notice{padding:4px}main{overflow:auto}#results:not(:empty){min-height:110px}}
 .hit{display:block;width:100%;text-align:left;padding:16px 10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .hit strong{display:block;font-size:16px;color:var(--accent);margin-bottom:3px}.hit p{margin-top:9px;line-height:1.7}
 dialog{background:var(--paper);color:var(--ink);border:1px solid var(--line);width:min(720px,94vw);padding:0 24px 26px;border-radius:14px}
@@ -61,6 +71,7 @@ body.pick{display:block}
 <main>
   <form autocomplete="off"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
     <input id="query" type="search" maxlength="512" spellcheck="false" autocomplete="off"><button id="submit"></button></form>
+  <div id="workspace" class="row"><button id="wiki" disabled></button><small id="wikiHint"></small><button id="stop" hidden></button></div>
   <p id="notice" role="status"></p>
   <div id="empty"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M2 6q7-3 14 1 7-4 14-1v20q-7-3-14 1-7-4-14-1zM16 7v20M6 11l6 1M6 15l6 1M20 12l6-1M20 16l6-1"/></svg><p id="hint"></p></div>
   <div id="results"></div>
@@ -75,6 +86,8 @@ document.documentElement.lang = zh ? 'zh' : 'en'
 document.title = by('title').textContent = t('知识空间','Knowledge spaces')
 by('refresh').textContent = t('刷新','Refresh')
 by('clear').textContent = t('清空','Clear')
+by('wiki').textContent = t('Wiki 目录','Browse Wiki')
+by('stop').textContent = t('取消','Cancel')
 by('submit').textContent = t('搜索','Search')
 by('close').textContent = t('关闭','Close')
 query.placeholder = t('在已选空间中搜索','Search selected spaces')
@@ -82,7 +95,7 @@ query.setAttribute('aria-label',query.placeholder)
 by('prev').setAttribute('aria-label',t('上一页','Previous page'))
 by('next').setAttribute('aria-label',t('下一页','Next page'))
 const busy = t('正在加载…','Loading…'), failure = t('资料不可用，请检查权限或刷新后重试。','Unavailable. Check permissions or refresh and retry.')
-let serial = 0, page = 1, loading = false, searching = false, picking = false, applied = 0
+let reading = false, serial = 0, page = 1, loading = false, searching = false, picking = false, applied = 0
 const position = h => t('第 '+h.page+' 页 · 第 '+h.lineStart+'–'+h.lineEnd+' 行','Page '+h.page+' · Lines '+h.lineStart+'–'+h.lineEnd)
 function status(message, warning=false) {
   by('notice').textContent = message
@@ -94,6 +107,10 @@ function controls() {
     by('apply').textContent = selected.size || !applied
       ? t('用于此会话','Use in this chat') : t('停止自动引用','Stop using knowledge')
   }
+  by('wiki').disabled = picking || loading || searching || selected.size !== 1
+  by('wikiHint').textContent = searching ? '' : selected.size === 1
+    ? [...selected.values()][0] : t('仅选一个空间即可浏览 Wiki','Select just one space to browse Wiki')
+  by('stop').hidden = !searching
   by('count').textContent = t('已选 '+selected.size+' / 200',selected.size+' / 200 selected')
   by('clear').disabled = loading || !selected.size
   by('submit').disabled = loading || searching || !selected.size || !query.value.trim()
@@ -105,6 +122,7 @@ function controls() {
 function clearResult() {
   ++serial
   searching = false
+  reading = false
   dialog.close()
   by('original').textContent = by('document').textContent = by('location').textContent = ''
   by('results').replaceChildren()
@@ -116,7 +134,10 @@ function clearResult() {
 function changed() {
   if (loading) return
   clearResult()
-  api.reset().catch(() => status(failure,true))
+  const current = serial
+  if (!picking) api.choose([...selected.keys()]).catch(() => {
+    if (current === serial) { selected.clear(); clearResult(); status(failure,true) }
+  })
 }
 async function load(target) {
   clearResult()
@@ -145,6 +166,7 @@ async function load(target) {
       by('spaces').append(label)
     }
     by('spaces').scrollTop = 0
+    if (!picking && selected.size && data.total) await api.choose([...selected.keys()])
     if (!data.total) { selected.clear(); by('hint').textContent = t('暂无可用空间，请联系管理员。','No spaces available. Contact your administrator.') }
   } catch {
     if (serial === request) {
@@ -158,47 +180,129 @@ async function openSource(revision,index) {
   by('document').textContent = t('原文','Source')
   by('location').textContent = ''
   by('original').textContent = busy
+  reading = true
   dialog.showModal()
   try {
     const h = await api.readSection(revision,index)
     if (request !== serial || !dialog.open) return
+    reading = false
     by('document').textContent = h.title
     by('location').textContent = [h.heading,position(h)].filter(Boolean).join(' · ')
     by('original').textContent = h.text
     dialog.scrollTop = 0
   } catch { if (request === serial) { clearResult(); status(failure,true) } }
 }
-document.querySelector('form').onsubmit = async event => {
-  event.preventDefault()
-  if (by('submit').disabled) return
+const results = by('results')
+const kind = { INDEX:t('索引','Index'), TOPIC:t('专题','Topic'), DOC_GUIDE:t('导读','Guide'), GLOSSARY:t('术语','Glossary') }
+const relation = { REPLACES:t('替代','Replaces'), REPLACED_BY:t('被替代','Replaced by'),
+  CITES:t('引用','Cites'), RELATED_TO:t('相关','Related to') }
+function element(tag,text) {
+  const node = document.createElement(tag)
+  node.textContent = text
+  return node
+}
+function button(text,click) {
+  const node = element('button',text)
+  node.onclick = click
+  return node
+}
+function heading(text) {
+  const node = element('h2',text)
+  node.tabIndex = -1
+  results.append(node)
+}
+function wikiPages(data) {
+  data.pages.forEach((entry,index) => {
+    const row = button('',() => request(() => api.openWiki(data.revision,index),article))
+    row.className = 'hit'
+    row.append(element('strong',entry.title),element('small',kind[entry.pageType]+' · v'+entry.revisionNo))
+    results.append(row)
+  })
+}
+function article(data) {
+  status(kind[data.page.pageType]+' · v'+data.page.revisionNo)
+  heading(data.page.title)
+  const body = element('p',data.markdown)
+  body.className = 'markdown'
+  results.append(body)
+  heading(t('原文定位','Sources'))
+  for (let i = 0; i < data.sourceCount; i++)
+    results.append(button(t('原文','Source')+' ['+(i+1)+']',() => openSource(data.revision,i)))
+}
+function directory(data) {
+  status(t('Wiki 目录 · 共 '+data.total+' 页','Wiki · '+data.total+' entries'))
+  if (!data.total) return results.append(element('p',t('暂无当前版本的 Wiki 页面。','No current Wiki pages.')))
+  const pager = element('nav','')
+  const prev = button(t('上一页','Previous'),() => request(() => api.turnWiki(data.revision,-1),directory))
+  const next = button(t('下一页','Next'),() => request(() => api.turnWiki(data.revision,1),directory))
+  prev.disabled = data.page === 1
+  next.disabled = data.page*20 >= data.total
+  pager.append(prev,data.page+' / '+Math.ceil(data.total/20),next)
+  results.append(pager)
+  wikiPages(data)
+}
+function relations(data,title) {
+  status(t('文献关系','Document relations'))
+  heading(title)
+  if (!data.relations.length) results.append(element('p',t('暂无相关文献。','No related documents.')))
+  for (const item of data.relations) {
+    const line = element('p','')
+    line.append(element('small',relation[item.type]),item.title)
+    results.append(line)
+  }
+  heading(t('引用本文的 Wiki 页面','Wiki pages citing this document'))
+  if (!data.pages.length) results.append(element('p',t('暂无引用。','No citing pages.')))
+  wikiPages(data)
+}
+async function request(call,render) {
+  if (searching || loading || picking) return
   clearResult()
-  const request = serial
+  const current = serial
   searching = true
   controls()
   status(busy)
   by('empty').hidden = true
   try {
-    const data = await api.search(query.value.trim(),[...selected.keys()])
-    if (request !== serial) return
+    const data = await call()
+    if (current !== serial) return
+    render(data)
+    results.scrollTop = 0
+    results.querySelector('h2,button:enabled')?.focus({preventScroll:true})
+  } catch {
+    if (current === serial) {
+      clearResult()
+      status(t('无法打开。请检查服务是否支持此操作、权限或版本是否变化，再刷新重试。',
+        'Unavailable. Check service support, access and version, then refresh and retry.'),true)
+    }
+  } finally { if (current === serial) { searching = false; controls() } }
+}
+by('wiki').onclick = () => request(() => api.browseWiki(),directory)
+document.querySelector('form').onsubmit = event => {
+  event.preventDefault()
+  if (by('submit').disabled) return
+  request(() => api.search(query.value.trim(),[...selected.keys()]),data => {
     status(t('找到 '+data.hits.length+' 条结果',data.hits.length+' results')+(data.degraded ? t(' · 部分资料暂不可用',' · Some sources are unavailable') : ''),data.degraded)
     by('empty').hidden = !!data.hits.length
     by('hint').textContent = t('未找到相关资料，请更换关键词。','No results. Try different keywords.')
     data.hits.forEach((h,i) => {
-      const row = document.createElement('button')
+      const row = button('',() => openSource(data.revision,i))
       row.className = 'hit'
-      const title = document.createElement('strong'), meta = document.createElement('small'), preview = document.createElement('p')
-      title.textContent = '['+(i+1)+']  '+h.title
-      meta.textContent = [selected.get(h.spaceId),h.heading,position(h),t('查看原文','View source')].filter(Boolean).join(' · ')
-      preview.textContent = h.preview
-      row.append(title,meta,preview)
-      row.onclick = () => openSource(data.revision,i)
-      by('results').append(row)
+      const meta = [selected.get(h.spaceId),h.heading,position(h),t('查看原文','View source')].filter(Boolean)
+      row.append(element('strong','['+(i+1)+']  '+h.title),element('small',meta.join(' · ')),element('p',h.preview))
+      const links = button(t('文献关系','Document relations'),() =>
+        request(() => api.relations(data.revision,i),data => relations(data,h.title)))
+      links.setAttribute('aria-label',links.textContent+' · '+h.title)
+      results.append(row,links)
     })
-  } catch { if (serial === request) { clearResult(); status(failure,true) } }
-  finally { if (serial === request) { searching = false; controls() } }
+  })
 }
 by('close').onclick = () => dialog.close()
-dialog.onclose = () => { by('original').textContent = by('document').textContent = by('location').textContent = '' }
+dialog.onclose = () => {
+  if (dialog.open) return
+  by('original').textContent = by('document').textContent = by('location').textContent = ''
+  if (reading) changed()
+}
+by('stop').onclick = changed
 by('clear').onclick = () => { selected.clear(); changed() }
 by('refresh').onclick = () => { if (!picking) selected.clear(); load(1) }
 by('prev').onclick = () => load(page-1)

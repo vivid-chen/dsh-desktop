@@ -4,13 +4,30 @@ export type KnowledgeOperation =
   | { name: 'kb_list_spaces', arguments: { page: number, pageSize: number } }
   | { name: 'kb_search', arguments: { query: string, spaceIds: string[], limit: number } }
   | { name: 'kb_read_section', arguments: { spaceId: string, versionId: string, ordinal: number } }
+  | { name: 'kb_browse_wiki', arguments: { spaceId: string, page: number } | { spaceId: string, slug: string } }
+  | { name: 'kb_get_doc_relations', arguments: { spaceId: string, documentId: string, versionId: string } }
 
 const endpoint = DEFAULT_INTRANET_ORIGIN + '/mcp'
 const version = '2025-06-18'
 const maxBytes = 1024 * 1024
 
-function check(ok: unknown): asserts ok {
+export function check(ok: unknown): asserts ok {
   if (!ok) throw new Error('Invalid knowledge response')
+}
+
+export function id(value: unknown) {
+  check(typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n)
+  return value
+}
+
+export function integer(value: unknown, min = 1, max = 2147483647) {
+  check(typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max)
+  return value
+}
+
+export function text(value: unknown) {
+  check(typeof value === 'string' && value.trim() && !/[\ud800-\udfff]/u.test(value))
+  return value
 }
 
 export function fields(data: unknown): Record<string, unknown> {
@@ -54,7 +71,7 @@ export async function requestKnowledge(key: string, operation: KnowledgeOperatio
       Accept: 'application/json, text/event-stream' })
     if (method !== 'initialize') headers.set('MCP-Protocol-Version', version)
     if (operation.name === 'kb_search') headers.set('X-AI-KB-Spaces', operation.arguments.spaceIds.join(','))
-    if (operation.name === 'kb_read_section') headers.set('X-AI-KB-Spaces', operation.arguments.spaceId)
+    else if (operation.name !== 'kb_list_spaces') headers.set('X-AI-KB-Spaces', operation.arguments.spaceId)
     const res = await transport(endpoint, {
       method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store', signal, headers,
       body: JSON.stringify({ jsonrpc: '2.0', id, method, params })

@@ -1,4 +1,5 @@
-import { fields, type KnowledgeOperation } from './intranet-mcp'
+import { wikiTools } from './intranet-wiki'
+import { check, id, integer, text, fields, type KnowledgeOperation } from './intranet-mcp'
 
 export interface KnowledgeSpace { spaceId: string, name: string, secretLevel: number }
 export interface KnowledgePage { page: number, pageSize: number, total: number, spaces: KnowledgeSpace[] }
@@ -7,20 +8,11 @@ export interface KnowledgeHit {
   ordinal: number, page: number, lineStart: number, lineEnd: number
 }
 export interface KnowledgeResult { degraded: boolean, hits: KnowledgeHit[] }
-export interface KnowledgeClient {
+export interface KnowledgeClient extends Partial<ReturnType<typeof wikiTools>> {
   readonly signal: AbortSignal
   listSpaces(page: number, pageSize: number, signal?: AbortSignal): Promise<KnowledgePage>
   search(query: string, spaceIds: readonly string[], limit: number, signal?: AbortSignal): Promise<KnowledgeResult>
   readSection(spaceId: string, versionId: string, ordinal: number, signal?: AbortSignal): Promise<KnowledgeHit>
-}
-
-function check(ok: unknown): asserts ok {
-  if (!ok) throw new Error('Enterprise knowledge unavailable')
-}
-
-function id(value: unknown) {
-  check(typeof value === 'string' && /^[1-9][0-9]{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n)
-  return value
 }
 
 export function checkedSpaceIds(selected: readonly string[]) {
@@ -28,16 +20,6 @@ export function checkedSpaceIds(selected: readonly string[]) {
   const ids = Array.from(selected, id)
   check(new Set(ids).size === ids.length)
   return ids
-}
-
-function integer(value: unknown, min = 1, max = 2147483647) {
-  check(typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max)
-  return value
-}
-
-function text(value: unknown) {
-  check(typeof value === 'string' && value.trim() && !/[\ud800-\udfff]/u.test(value))
-  return value
 }
 
 function hit(value: unknown): KnowledgeHit {
@@ -51,9 +33,9 @@ function hit(value: unknown): KnowledgeHit {
   }
 }
 
-/** Only the three typed methods cross the account boundary. Never spread untrusted response fields. */
+/** Only the typed methods cross the account boundary. Never spread untrusted response fields. */
 export function createKnowledgeClient(signal: AbortSignal,
-  invoke: (operation: KnowledgeOperation, signal: AbortSignal) => Promise<unknown>): KnowledgeClient {
+  invoke: (operation: KnowledgeOperation, signal: AbortSignal) => Promise<unknown>): KnowledgeClient & ReturnType<typeof wikiTools> {
   async function call(operation: KnowledgeOperation, parent?: AbortSignal) {
     const active = parent ? AbortSignal.any([signal, parent]) : signal
     check(!active.aborted)
@@ -62,8 +44,8 @@ export function createKnowledgeClient(signal: AbortSignal,
     return fields(value)
   }
 
-  return Object.freeze<KnowledgeClient>({
-    signal,
+  return Object.freeze<KnowledgeClient & ReturnType<typeof wikiTools>>({
+    signal, ...wikiTools(call),
     async listSpaces(page, pageSize, parent) {
       integer(page)
       integer(pageSize, 1, 50)

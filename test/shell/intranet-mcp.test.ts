@@ -14,15 +14,18 @@ const signal = new AbortController().signal
 it('negotiates every call on the platform HTTPS endpoint with only the requested scope', async () => {
   const operations: KnowledgeOperation[] = [list,
     { name: 'kb_search', arguments: { query: 'q', spaceIds: ['2', '9223372036854775807'], limit: 5 } },
-    { name: 'kb_read_section', arguments: { spaceId: '2', versionId: '3', ordinal: 0 } }]
+    { name: 'kb_read_section', arguments: { spaceId: '2', versionId: '3', ordinal: 0 } },
+    { name: 'kb_browse_wiki', arguments: { spaceId: '2', page: 1 } },
+    { name: 'kb_browse_wiki', arguments: { spaceId: '2', slug: 'intro' } },
+    { name: 'kb_get_doc_relations', arguments: { spaceId: '2', documentId: '3', versionId: '4' } }]
   for (const op of operations) {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(rpc(1, init))
       .mockResolvedValueOnce(accepted()).mockResolvedValueOnce(reply())
     await requestKnowledge(key, op, signal, fetchImpl)
     expect(fetchImpl).toHaveBeenCalledTimes(3)
-    const scope = op.name === 'kb_search' ? '2,9223372036854775807' : op.name === 'kb_read_section' ? '2' : null
+    const scope = op.name === 'kb_search' ? '2,9223372036854775807' : op.name === 'kb_list_spaces' ? null : '2'
     fetchImpl.mock.calls.forEach(([url, options], index) => {
-      expect(url).toBe('https://192.168.6.233:8443/mcp')
+      expect(url).toBe('https://agent.lan/mcp')
       expect(options).toMatchObject({ method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store' })
       const headers = new Headers(options?.headers)
       expect(headers.get('Authorization')).toBe('Bearer ' + key)

@@ -10,17 +10,20 @@ const question = { role: 'user', content: [{ type: 'image_url', image_url: { url
 function setup() {
   const owner = new AbortController()
   const search = vi.fn<KnowledgeClient['search']>(async () => ({ degraded: false, hits: [hit] }))
-  const citations = createCitations(() => ({ signal: owner.signal, search, listSpaces: vi.fn(), readSection: vi.fn() }))
+  const wiki = vi.fn()
+  const citations = createCitations(() => ({ signal: owner.signal, search, listSpaces: vi.fn(), readSection: vi.fn(),
+    wikiList: wiki, wikiDetail: wiki, relations: wiki }))
   citations.set('session', ['3'])
   const prepare = (messages: unknown[]) => citations.prepare('session', messages, owner.signal)
-  return { search, prepare, citations }
+  return { search, prepare, citations, wiki }
 }
 
 it('uses only actual question text and carries bounded evidence only to matching tool continuations', async () => {
-  const { prepare, search } = setup()
+  const { prepare, search, wiki } = setup()
   expect(await prepare([{ role: 'user', content: '<system-reminder>metadata</system-reminder>' }])).toBeUndefined()
   expect(await prepare([{ role: 'user', content: [{ type: 'image_url' }] }])).toBeUndefined()
   const result = await prepare([question])
+  expect(wiki).not.toHaveBeenCalled()
   expect(search).toHaveBeenCalledWith('first\nsecond', ['3'], expect.any(Number), expect.any(AbortSignal))
   expect(JSON.stringify(result?.messages)).toContain('private-evidence')
   expect(JSON.stringify(question)).not.toContain('private-evidence')

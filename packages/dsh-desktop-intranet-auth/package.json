@@ -7,5 +7,5 @@
   "exports": {
     ".": "./index.mjs"
   },
-  "description": "Intranet 8443 loopback/device-code auth for DSH desktop (feat-064)"
+  "description": "Intranet business-site loopback/device-code auth for DSH desktop (feat-064)"
 }

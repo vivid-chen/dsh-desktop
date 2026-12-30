@@ -68,7 +68,11 @@ describe('dsh-desktop intranet auth (feat-064 T13)', () => {
   it('rejects public origins', () => {
     expect(() => assertIntranetOrigin('https://dshdesktop.com')).toThrow()
     expect(() => assertIntranetOrigin('https://github.com/o/r')).toThrow()
-    expect(() => assertIntranetOrigin('https://192.168.6.233:8443')).not.toThrow()
+    expect(() => assertIntranetOrigin('https://agent.lan')).not.toThrow()
+    for (const origin of ['https://192.168.6.233:8443', 'https://ai.lan', 'https://agent.internal',
+      'https://agent.lan.example', 'http://agent.lan', 'https://agent.lan:8443', 'https://user@agent.lan']) {
+      expect(() => assertIntranetOrigin(origin + '')).toThrow()
+    }
   })
 
   it('loopbackAuth exchanges code without leaking key', async () => {
@@ -112,4 +116,22 @@ describe('dsh-desktop intranet auth (feat-064 T13)', () => {
     expect(artifactCall.url).toBe('/ai/market/artifacts/csv-tools/0.1.0?platform=linux_amd64')
     expect(artifactCall.authorization).toBe('Bearer sk-intranet')
   })
+})
+
+it('requires a fresh non-redirected token response at the business site', async () => {
+  const options = { code: 'abc', redirectUri: 'http://127.0.0.1:3000/callback' }
+  for (const redirected of [true, false]) {
+    let target, method, redirect
+    const fetchImpl = async (url, request) => {
+      target = url
+      method = request.method
+      redirect = request.redirect
+      const body = Response.json({ accessToken: 'unexpected-token' })
+      Object.defineProperty(body, redirected ? 'redirected' : 'url',
+        { value: redirected || 'https://ai.lan/ai/oauth/token' })
+      return body
+    }
+    await expect(exchangeCode({ ...options, fetchImpl })).rejects.toThrow()
+    expect([target, method, redirect]).toEqual(['https://agent.lan/ai/oauth/token', 'POST', 'error'])
+  }
 })

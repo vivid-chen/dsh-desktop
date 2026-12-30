@@ -1,6 +1,6 @@
 /**
- * DSH 内网授权（feat-064 T13）：8443 授权页 + loopback + 设备码。
- * 只与内网 8443（或本机测试 loopback）通信，把 AGENT Key 交给内网 dsh-market 插件；
+ * DSH 内网授权（feat-064 T13）：业务域名授权页 + loopback + 设备码。
+ * 只与内网业务域名（或本机测试 loopback）通信，把 AGENT Key 交给内网 dsh-market 插件；
  * Key 不写日志、不写错误文本、不发给公网。
  */
 import { createServer } from 'node:http'
@@ -9,7 +9,7 @@ import { execFile } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { listPlugins, downloadArtifact } from '../dsh-desktop-intranet-market/index.mjs'
 
-export const DEFAULT_INTRANET_ORIGIN = 'https://192.168.6.233:8443'
+export const DEFAULT_INTRANET_ORIGIN = 'https://agent.lan'
 
 function fail(code, message) {
   return Object.assign(new Error(message), { code })
@@ -21,7 +21,7 @@ export function assertIntranetOrigin(raw) {
   try { url = new URL(value) } catch { throw fail('E_BASE_URL', 'Invalid intranet origin') }
   const host = url.hostname.toLowerCase()
   const loopback = host === '127.0.0.1' || host === 'localhost' || host === '[::1]'
-  const allowed = (host === '192.168.6.233' && url.port === '8443' && url.protocol === 'https:') ||
+  const allowed = (url.origin === DEFAULT_INTRANET_ORIGIN && url.protocol === 'https:') ||
     (loopback && (url.protocol === 'http:' || url.protocol === 'https:'))
   if (!allowed || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
     throw fail('E_PUBLIC_SOURCE', 'Auth origin must be intranet')
@@ -50,9 +50,10 @@ async function postJSON(fetchImpl, endpoint, payload, signal, polling = false) {
   let response, data
   try {
     response = await fetchImpl(endpoint, {
-      method: 'POST', redirect: 'error', signal,
+      method: 'POST', redirect: 'error', credentials: 'omit', cache: 'no-store', signal,
       headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload)
     })
+    if (response.redirected || (response.url && response.url !== endpoint)) throw fail('E_AUTH_HTTP', 'Unexpected response origin')
     if (response.ok || (polling && response.status === 409)) data = await response.json()
   } catch { throw fail('E_AUTH_HTTP', 'Authorization request failed') }
   if (polling && response.status === 409 && data?.error === 'authorization_pending') return null

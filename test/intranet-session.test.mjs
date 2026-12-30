@@ -46,7 +46,7 @@ it('shows only the user code and page before polling and cancels the wait', asyn
       return Response.json({ error: 'authorization_pending' }, { status: 409 })
     } })
   await expect(result).rejects.toThrow()
-  expect(events).toEqual([['AB12CD34', 'https://192.168.6.233:8443/ai/oauth/authorize?mode=device'], 'poll'])
+  expect(events).toEqual([['AB12CD34', 'https://agent.lan/ai/oauth/authorize?mode=device'], 'poll'])
 })
 
 it('keeps custom 127.0.0.1 callback paths and rejects credential-bearing URLs', async () => {

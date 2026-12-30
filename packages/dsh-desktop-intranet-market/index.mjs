@@ -4,7 +4,7 @@
  *  - 安装/下载走 /ai/market/artifacts/{name}/{version}?platform=linux_amd64 + AGENT Key Bearer
  *  - 禁止公网 catalog / 非内网源，禁止把 Key 发给公网或日志
  */
-export const DEFAULT_INTRANET_BASE_URL = 'https://192.168.6.233:8443/ai/market/'
+export const DEFAULT_INTRANET_BASE_URL = 'https://agent.lan/ai/market/'
 export const MAX_ARTIFACT_BYTES = 200 * 1024 * 1024
 const FETCH_TIMEOUT_MS = 30_000
 

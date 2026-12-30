@@ -70,19 +70,19 @@ it('the native menu opens the trusted browser page, exchanges once, and logs out
   }
   click('Sign in with browser…')
   await vi.waitFor(() => expect(account.menu('en').label).toContain('Signed in'))
-  expect(host.open.mock.calls[0]?.[0]).toMatch(/^https:\/\/192\.168\.6\.233:8443\/ai\/oauth\/authorize\?/)
+  expect(host.open.mock.calls[0]?.[0]).toMatch(/^https:\/\/agent\.lan\/ai\/oauth\/authorize\?/)
   expect(host.fetchImpl).toHaveBeenCalledTimes(1)
   click('Sign out locally')
   await expect(account.withAgent(async () => true)).rejects.toThrow()
 })
 
-it('binds knowledge to one login and aborts pending calls even when the transport ignores cancellation', async () => {
+it.each(['clear', 'dispose'] as const)('binds knowledge to one login and aborts pending calls even when the transport ignores %s', async end => {
   const { account, host } = setup()
   expect(account.knowledge()).toBeUndefined()
   await account.login('device', 'zh')
   const first = account.knowledge()
   if (!first) throw new Error('missing client')
-  expect(Object.keys(first).sort()).toEqual(['listSpaces', 'readSection', 'search', 'signal'])
+  expect(Object.keys(first).sort()).toEqual(['listSpaces', 'readSection', 'relations', 'search', 'signal', 'wikiDetail', 'wikiList'])
   let release: (response: Response) => void = () => { throw new Error('missing request') }
   host.fetchImpl.mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve }))
   const pending = first.listSpaces(1, 5)
@@ -92,6 +92,10 @@ it('binds knowledge to one login and aborts pending calls even when the transpor
   const calls = host.fetchImpl.mock.calls.length
   release(Response.json({}))
   await expect(first.search('example', ['5'], 1)).rejects.toThrow()
+  const page = { pageId: '1', title: 'Guide', slug: 'guide', revisionNo: 1, pageType: 'INDEX', status: 'CURRENT' }
+  await expect(first.wikiList('5', 1)).rejects.toThrow()
+  await expect(first.wikiDetail('5', page)).rejects.toThrow()
+  await expect(first.relations('5', '4', '6')).rejects.toThrow()
   expect(host.fetchImpl).toHaveBeenCalledTimes(calls)
   const second = account.knowledge()
   if (!second) throw new Error('missing client')
@@ -100,9 +104,14 @@ it('binds knowledge to one login and aborts pending calls even when the transpor
   expect(account.menu('en').label).toContain('Signed in')
   host.fetchImpl.mockImplementationOnce(() => new Promise(() => {}))
   const work = second.listSpaces(1, 5)
-  account.dispose()
+  account[end]()
   await expect(work).rejects.toThrow()
   expect(second.signal.aborted).toBe(true)
+  const atLogout = host.fetchImpl.mock.calls.length
+  await expect(second.wikiList('5', 1)).rejects.toThrow()
+  await expect(second.wikiDetail('5', page)).rejects.toThrow()
+  await expect(second.relations('5', '4', '6')).rejects.toThrow()
+  expect(host.fetchImpl).toHaveBeenCalledTimes(atLogout)
 })
 
 it('expires an idle knowledge client without a model host and never persists the query', async () => {

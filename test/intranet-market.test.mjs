@@ -63,7 +63,11 @@ describe('intranet dsh-market plugin (feat-064 T09)', () => {
   it('rejects public catalog sources', () => {
     expect(() => assertIntranetBaseUrl('https://market.dshdesktop.com/index.json')).toThrow()
     expect(() => assertIntranetBaseUrl('https://github.com/o/r/index.json')).toThrow()
-    expect(() => assertIntranetBaseUrl('https://192.168.6.233:8443/ai/market/')).not.toThrow()
+    expect(() => assertIntranetBaseUrl('https://agent.lan/ai/market/')).not.toThrow()
+    for (const origin of ['https://192.168.6.233:8443', 'https://ai.lan', 'https://agent.internal',
+      'https://agent.lan.example', 'http://agent.lan', 'https://agent.lan:8443', 'https://user@agent.lan']) {
+      expect(() => assertIntranetBaseUrl(origin + '/ai/market/')).toThrow()
+    }
   })
 
   it('lists Format-1 plugins anonymously and skips invalid names', async () => {
@@ -95,7 +99,7 @@ describe('intranet dsh-market plugin (feat-064 T09)', () => {
 
   it('builds artifact URL with platform=linux_amd64 and rejects bad names', () => {
     expect(resolveArtifactUrl({ name: 'csv-tools', version: '0.1.0' }))
-      .toBe('https://192.168.6.233:8443/ai/market/artifacts/csv-tools/0.1.0?platform=linux_amd64')
+      .toBe('https://agent.lan/ai/market/artifacts/csv-tools/0.1.0?platform=linux_amd64')
     expect(() => resolveArtifactUrl({ name: 'foo/bar', version: '0.1.0' })).toThrow()
   })
 

@@ -133,7 +133,7 @@ it('rejects untrusted requests locally and rebuilds only the fixed inference req
   expect(await r.text()).toBe(first + done)
   expect(r.headers.get('location') || r.headers.get('set-cookie')).toBeNull()
   const [url, opts] = s.upstream.mock.calls[0]!
-  expect(url).toBe('https://192.168.6.67' + chat)
+  expect(url).toBe('https://ai.lan' + chat)
   expect(opts).toMatchObject({ method: 'POST', redirect: 'error', credentials: 'omit' })
   expect(new Headers(opts?.headers).has('x-other')).toBe(false)
   expect(new Headers(opts?.headers).get('authorization') === 'Bearer ' + secret).toBe(true)

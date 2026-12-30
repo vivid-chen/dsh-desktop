@@ -8,7 +8,9 @@ const hit = { spaceId: '2', documentId: '3', versionId: '4', ordinal: 0, title: 
   text: 'a'.repeat(240), page: 1, lineStart: 2, lineEnd: 3 }
 function setup() {
   const session = new AbortController()
-  const client: KnowledgeClient = { signal: session.signal, listSpaces: vi.fn(),
+  const client: KnowledgeClient = { signal: session.signal, listSpaces: vi.fn(async () => ({
+    page: 1, pageSize: 20, total: 1, spaces: [{ spaceId: '2', name: 'A', secretLevel: 0 }]
+  })), wikiList: vi.fn(), wikiDetail: vi.fn(), relations: vi.fn(),
     search: vi.fn(async () => ({ degraded: true, hits: [hit] })), readSection: vi.fn(async () => hit) }
   return { client, session, reader: createReader(client) }
 }
@@ -55,6 +57,7 @@ it('never accepts arbitrary origin keys and re-reads only the current result', a
     ['readSection', 1, 0], ['readSection', '2', '4', 0]]) await expect(reader.invoke(...args)).rejects.toThrow()
   expect(client.search).not.toHaveBeenCalled()
   expect(client.readSection).not.toHaveBeenCalled()
+  await select(reader)
   const result = await reader.invoke('search', 'q', ['2'])
   expect(result).toMatchObject({ degraded: true, hits: [{ preview: 'a'.repeat(180) }] })
   expect(JSON.stringify(result)).not.toMatch(/versionId|ordinal|documentId/)
@@ -72,6 +75,7 @@ it.each(['scope', 'close', 'sign-out'])('drops ignored cancellation after %s', a
   const { reader, client, session } = setup()
   let release: (result: KnowledgeResult) => void = () => { throw new Error('not called') }
   vi.mocked(client.search).mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+  await select(reader)
   const task = reader.invoke('search', 'q', ['2'])
   if (event === 'close') reader.close()
   else if (event === 'scope') await reader.invoke('reset')
@@ -83,6 +87,7 @@ it.each(['scope', 'close', 'sign-out'])('drops ignored cancellation after %s', a
 
 it('invalidates an in-flight section and its citation index when a new query replaces it', async () => {
   const { client, reader } = setup()
+  await select(reader)
   const previous = await reader.invoke('search', 'old', ['2'])
   if (!previous || !('revision' in previous)) throw new Error('missing result')
   let finish: () => void = () => { throw new Error('not started') }
@@ -107,4 +112,23 @@ it('ships a dedicated sandbox preload and a self-contained read-only resource', 
   if (!script) throw new Error('missing reader script')
   expect(html).toContain("script-src 'sha256-" + createHash('sha256').update(script).digest('base64') + "'")
   expect(source('src/main/shell/knowledge-window.ts')).toContain('sandbox: true')
+})
+
+async function select(reader: ReturnType<typeof createReader>) {
+  await reader.invoke('listSpaces', 1)
+  await reader.invoke('choose', ['2'])
+}
+
+it('accepts only visible, explicitly checked spaces and keeps chat picking separate', async () => {
+  const { client, reader, session } = setup()
+  await expect(reader.invoke('choose', ['2'])).rejects.toThrow()
+  await reader.invoke('listSpaces', 1)
+  await expect(reader.invoke('choose', ['3'])).rejects.toThrow()
+  await expect(reader.invoke('search', 'q', ['2'])).rejects.toThrow()
+  const picker = createReader(client, { signal: session.signal, get: () => ['2'], set: vi.fn() })
+  await picker.invoke('listSpaces', 1)
+  await expect(picker.invoke('choose', ['2'])).rejects.toThrow()
+  await expect(picker.invoke('browseWiki')).rejects.toThrow()
+  expect(client.wikiList).not.toHaveBeenCalled()
+  expect(client.search).not.toHaveBeenCalled()
 })

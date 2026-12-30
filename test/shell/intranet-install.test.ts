@@ -21,7 +21,7 @@ it('uses real offline pnpm, publishes the desktop link, rolls back withdrawal an
   let withdrawnAfterLink = false
   const runtime = { dshHome, nodeExecutablePath: process.execPath, pnpmEntryPath: join(process.cwd(), 'node_modules/pnpm/bin/pnpm.cjs') }
   const service = createIntranetMarket(runtime, callback => callback({
-    baseUrl: 'https://192.168.6.233:8443/ai/market/',
+    baseUrl: 'https://agent.lan/ai/market/',
     listPlugins: async () => {
       if (revoke && existsSync(join(root, 'package.json'))) {
         withdrawnAfterLink = true

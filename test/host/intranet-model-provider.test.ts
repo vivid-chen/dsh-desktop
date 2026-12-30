@@ -25,7 +25,7 @@ it(patched ? 'real Cordis catalog and pi-ai relay stream with 503 not retried' :
   const ctx = new Context()
   let denied = false
   const upstream = vi.fn(async (url: RequestInfo | URL, options?: RequestInit) => {
-    expect(String(url)).toBe('https://192.168.6.67/v1/chat/completions')
+    expect(String(url)).toBe('https://ai.lan/v1/chat/completions')
     expect(new Headers(options?.headers).get('authorization') === 'Bearer synthetic-user').toBe(true)
     expect(options?.redirect).toBe('error')
     if (denied) return new Response('private-upstream-marker', { status: 503 })

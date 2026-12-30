@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { createIntranetAccount } from '../../src/main/enterprise/intranet-account'
 import { queryModels } from '../../src/main/enterprise/intranet-models'
 
-const endpoint = 'https://192.168.6.67/v1/models'
+const endpoint = 'https://ai.lan/v1/models'
 const key = 'synthetic-agent'
 const result = (...ids: unknown[]) => Response.json({ data: ids.map(id => ({ id, comment: 'untrusted-text' })) })
 const setup = async (login = true) => {
@@ -129,4 +129,51 @@ it('closes the current directory dialog on logout and rejects obsolete menu clic
   await account.login('device', 'zh')
   Reflect.apply(old, undefined, [])
   expect(request).toHaveBeenCalledTimes(1)
+})
+
+it('discovers the signed-in catalog via the fixed business site, including a delayed host', async () => {
+  for (const delayed of [false, true]) {
+    const { account, request, show } = await setup(false)
+    const publish = vi.fn()
+    try {
+      if (!delayed) account.attachHost(publish)
+      expect(request).not.toHaveBeenCalled()
+      show.mockResolvedValueOnce({ response: 1 })
+      await account.login('device', 'zh')
+      if (delayed) account.attachHost(publish)
+      await vi.waitFor(() => expect(publish.mock.lastCall?.[0].route?.modelIds).toEqual(['demo']))
+      expect(request).toHaveBeenCalledTimes(1)
+      const [url, options] = request.mock.calls[0]!
+      expect(url).toBe(endpoint)
+      expect(options).toMatchObject({ method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store' })
+      expect(new Headers(options?.headers).get('Authorization') === 'Bearer ' + key).toBe(true)
+      expect(JSON.stringify(publish.mock.calls)).not.toContain(key)
+    } finally { account.dispose() }
+  }
+})
+
+it('does not publish an old automatic response after account replacement', async () => {
+  const { account, request, show } = await setup(false)
+  const publish = vi.fn()
+  try {
+    account.attachHost(publish)
+    let release!: (value: Response) => void
+    request.mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve }))
+    show.mockResolvedValueOnce({ response: 1 })
+    await account.login('device', 'zh')
+    const old = request.mock.calls[0]![1]?.signal
+    show.mockResolvedValueOnce({ response: 1 })
+    await account.login('device', 'zh')
+    expect(old?.aborted).toBe(true)
+    release(result('former-account'))
+    await vi.waitFor(() => expect(publish.mock.lastCall?.[0].route?.modelIds).toEqual(['demo']))
+    expect(JSON.stringify(publish.mock.calls)).not.toContain('former-account')
+    expect(request).toHaveBeenCalledTimes(2)
+  } finally { account.dispose() }
+})
+
+it('rejects a catalog response from the business host even when the transport claims no redirect', async () => {
+  const body = result('unsafe')
+  Object.defineProperty(body, 'url', { value: 'https://agent.lan/v1/models' })
+  await expect(queryModels(key, new AbortController().signal, async () => body)).resolves.toEqual({ kind: 'unavailable' })
 })

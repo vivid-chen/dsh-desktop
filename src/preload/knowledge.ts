@@ -11,6 +11,11 @@ if (process.isMainFrame && /^dsh-desktop:\/\/desktop\/knowledge\.html\?locale=(z
   contextBridge.exposeInMainWorld('dshKnowledge', {
     selection: () => request('selection'),
     apply: (ids: string[]) => request('apply', ids),
+    choose: (ids: string[]) => request('choose', ids),
+    browseWiki: () => request('browseWiki'),
+    turnWiki: (revision: number, direction: number) => request('turnWiki', revision, direction),
+    openWiki: (revision: number, index: number) => request('openWiki', revision, index),
+    relations: (revision: number, index: number) => request('relations', revision, index),
     listSpaces: (page: number) => request('listSpaces', page),
     search: (query: string, ids: string[]) => request('search', query, ids),
     readSection: (revision: number, index: number) => request('readSection', revision, index),

@@ -9,7 +9,7 @@ interface RecordData extends IntranetIdentity { key: string, lastActive: number,
 
 /** A single small encrypted record outside the Harness profile. Never start a fallback keyring. */
 export function intranetStorage(userData: string, ring: Keyring) {
-  const path = join(userData, 'intranet-account.v1')
+  const path = join(userData, 'intranet-account.agent.lan.v1')
   const available = () => ring.isEncryptionAvailable() &&
     ['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'].includes(ring.getSelectedStorageBackend())
 

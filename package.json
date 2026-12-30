@@ -2,7 +2,7 @@
   "name": "dsh-desktop",
   "version": "0.12.1",
   "dshDesktopUpdates": {
-    "updatesBaseUrl": "https://192.168.6.233:8443/ai/client/linux/",
+    "updatesBaseUrl": "https://agent.lan/ai/client/linux/",
     "strategy": "feed"
   },
   "description": "A cross-platform desktop shell for DeepSeek Harness.",
@@ -523,7 +523,7 @@
     "publish": [
       {
         "provider": "generic",
-        "url": "https://192.168.6.233:8443/ai/client/linux/latest/"
+        "url": "https://agent.lan/ai/client/linux/latest/"
       }
     ],
     "detectUpdateChannel": false,

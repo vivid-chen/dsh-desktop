@@ -7,7 +7,7 @@ import { supportsAutoUpdates } from '../../src/main/update/update-policy'
 
 const root = join(__dirname, '..', '..')
 const packageJson = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-const FEED = 'https://192.168.6.233:8443/ai/client/linux/'
+const FEED = 'https://agent.lan/ai/client/linux/'
 
 describe('feat-064 Linux feed seam (D-064-14=A / D-064-18)', () => {
   it('ships explicit internal feed root and strategy=feed', () => {

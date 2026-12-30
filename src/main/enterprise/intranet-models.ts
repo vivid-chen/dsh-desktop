@@ -2,7 +2,7 @@ import { isEnterpriseModelId } from '../../shared/intranet-model-route'
 import type { MessageBoxOptions } from 'electron'
 import { desktopLocale } from '../../shared/desktop-locale'
 
-export const enterpriseGateway = 'https://192.168.6.67/v1'
+export const enterpriseGateway = 'https://ai.lan/v1'
 const endpoint = enterpriseGateway + '/models'
 const maxBytes = 512 * 1024
 const maxModels = 100
@@ -55,7 +55,7 @@ export async function queryModels(credential: string, parent: AbortSignal, trans
       method: 'GET', redirect: 'error', credentials: 'omit', cache: 'no-store', signal,
       headers: { Authorization: 'Bearer ' + credential, Accept: 'application/json' }
     }).then(async (res): Promise<Catalog> => {
-      if (signal.aborted || res.redirected) return { kind: 'unavailable' }
+      if (signal.aborted || res.redirected || (res.url && res.url !== endpoint)) return { kind: 'unavailable' }
       if (res.status === 401) return { kind: 'expired' }
       if (res.status === 403) return { kind: 'denied' }
       if (res.status === 429) return { kind: 'quota' }
