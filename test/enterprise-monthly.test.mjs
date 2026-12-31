@@ -1,0 +1,60 @@
+import { execFile } from 'node:child_process'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { promisify } from 'node:util'
+import { Context } from '@deepseek-ai/cordis'
+import SkillRegistry from '@deepseek-ai/dsh-skill'
+import { expect, it } from 'vitest'
+import * as office from '../packages/dsh-desktop-office/index.js'
+
+const resources = resolve('.build/office-runtime')
+const python = join(resources, 'primary-runtime/dependencies/python',
+  process.platform === 'win32' ? 'python.exe' : 'bin/python3')
+
+it('L01 M01b loads both prepared enterprise skills, checks source parity and reopens the resulting files', async () => {
+  const host = new Context()
+  const cwd = await mkdtemp(join(tmpdir(), 'monthly-'))
+  const run = (...args) => promisify(execFile)(python, ['-I', '-B', ...args], { cwd, timeout: 45000 })
+  try {
+    await host.plugin(SkillRegistry, {})
+    const plugin = await host.plugin(office, { resources })
+    await plugin.await()
+    const entries = await host.skills.list()
+    expect(new Set(entries.map(row => row.name)).size).toBe(9)
+    expect(entries).toHaveLength(9)
+    for (const item of entries) expect((await host.skills.get(item.name)).content.trim()).toBeTruthy()
+    const scripts = []
+    for (const [name, file] of [['enterprise-consolidate', 'consolidate.py'], ['enterprise-monthly-report', 'monthly.py']]) {
+      const skill = await host.skills.get(name)
+      const root = join(resources, 'business-skills', name)
+      expect(skill.resourceBase.path).toBe(root)
+      expect(skill.provider).toBe('dsh-desktop-office-enterprise')
+      for (const part of ['SKILL.md', join('scripts', file)]) {
+        expect(await readFile(join(root, part))).toEqual(await readFile(resolve('packages/dsh-desktop-office/business-skills', name, part)))
+      }
+      scripts.push(join(root, 'scripts', file))
+      if (file === 'monthly.py') {
+        expect(skill.content).toContain('skill(name="enterprise-consolidate")')
+        expect(skill.content).toContain('office_template_write')
+      }
+    }
+    await run('-c', 'import runpy,sys,pathlib; runpy.run_path(sys.argv[1])["sample"](pathlib.Path.cwd())',
+      resolve('test/enterprise_consolidate_test.py'))
+    await run(scripts[0], '--month', '2026-11', '--output', '汇总.json', '--', '试验室.docx', '计划处.xlsx', '保障部.md')
+    await run(scripts[1], '汇总.json', '--out-dir', '交付')
+    await run('-c', [
+      'from docx import Document', 'from openpyxl import load_workbook',
+      'doc = Document("交付/2026-11月报.docx")',
+      'text = "\\n".join(p.text for p in doc.paragraphs)',
+      'assert all(s in text for s in ["12万元","13万元","表1第3行","月度汇总!3","已排除"])',
+      'assert "25万元" not in text and "往期任务" not in text and len(doc.tables[0].rows) == 4',
+      'book = load_workbook("交付/2026-11待办.xlsx")',
+      'assert [s.max_row for s in book] == [4,3,6,2]',
+      'assert sum(c.value == "待定" for row in book.active for c in row) == 2', 'book.close()'
+    ].join('\n'))
+  } finally {
+    await host.fiber.dispose()
+    await rm(cwd, { recursive: true, force: true })
+  }
+}, 60000)
