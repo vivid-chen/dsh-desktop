@@ -1,5 +1,6 @@
 """T26 offline drafting. Synthetic inputs only."""
 import os
+import runpy
 from pathlib import Path
 import subprocess
 import sys
@@ -95,6 +96,23 @@ class IP(unittest.TestCase):
         self.assertEqual(body.count('地震分析软件'), 1)
         self.assertIn('S1 · 第1行；S2 · 第1行', body)
         self.assertIn('版本号冲突', check)
+
+    def test_predictions_with_and_without_records(self):
+        refs = '工况记录表，第2行'
+        f = self.cwd/'设计.txt'
+        f.write_text('试验依据：尚无试验记录\n实测效果：预计提升30%', encoding='utf8')
+        body, check = self.generate('patent', f.name)
+        self.assertNotIn('预计提升30%', body)
+        self.assertIn('预计提升30%', check)
+        assess = runpy.run_path(str(SCRIPT))['assess']
+        def flags(ref, effect):
+            return assess({'试验依据': [(ref, 'A', 1)], '实测效果': [(effect, 'B', 1)]})
+        for effect in ('预计提升30%', '预期降低误差', '拟提升', '计划提高', '有望提高', '预计可降低', '目标是提升'):
+            self.assertIn('实测效果', flags(refs, effect))
+        for ref in ('尚无试验记录', '无试验数据', '暂无依据', '记录未提供', '未开展试验', '数据待补'):
+            self.assertIn('实测效果', flags(ref, '增加20%'))
+        for effect in ('未观察到改善', '无显著差异', '实测未达到预期', '未观察到预期改善'):
+            self.assertNotIn('实测效果', flags(refs, effect))
 
     def test_reject(self):
         (self.cwd.parent/'机密标记.txt').write_text('版本：1', encoding='utf8')

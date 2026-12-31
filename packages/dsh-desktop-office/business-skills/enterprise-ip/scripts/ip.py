@@ -94,6 +94,16 @@ def collect(files, sections):
     return facts, sources
 
 
+def unsupported(value):
+    text = re.sub(r'\s+', '', value)
+    # A measured shortfall is not a projection. A separate forecast still counts.
+    text = re.sub(r'(?:未|没有)(?:观察到|达到|实现|见到|见)(?:所)?预期', '', text)
+    return re.search(r'预计|预期|预估|预测|推测|估计|期望|有望|可望|计划|打算|设想|目标|(?<!模)拟|'
+                     r'未验证|未实测|尚未|待确认|待验证|待补|待测|待核|待定|未做|暂缺|尚无|暂无|^无[。！]?$|'
+                     r'未(?:提供|开展|进行|记录|试验|测试|留存|取得|完成)|'
+                     r'(?:无|没有|缺少|缺乏).{0,10}(?:记录|依据|试验|实验|实测|数据|报告|证据|证明)', text)
+
+
 def assess(facts):
     issues, dates = {}, {}
     for label, rows in facts.items():
@@ -107,8 +117,10 @@ def assess(facts):
             issues[label] = '冲突，请核对各来源及适用版本。'
         elif any(PLACEHOLDER.match(v) for v, _, _ in rows):
             issues[label] = '待核，存在占位或未经确认的材料。'
-        elif label == '试验依据' and any(re.search('未验证|未实测|尚未|没有|无依据|待确认|待验证|预计|计划|未做|暂缺|^无$', v) for v in values):
+        elif label == '试验依据' and any(unsupported(v) for v in values):
             issues[label] = '待核，请补充已核实的试验依据。'
+        elif label == '实测效果' and any(unsupported(v) for v in values):
+            issues[label] = '待核，含预测或未验证措辞，请分开记录实测结果与设想。'
         elif label.endswith('日期') and not (label == '首次发表日期' and rows[0][0] == '未发表'):
             try:
                 dates[label] = date.fromisoformat(rows[0][0])
