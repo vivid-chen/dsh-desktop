@@ -4,6 +4,7 @@ import csv
 import json
 import math
 from collections import Counter, defaultdict
+from decimal import Decimal
 from pathlib import Path
 import re
 from statistics import mean, stdev
@@ -153,6 +154,8 @@ def number(raw):
         return None, '', '公式或错误，请先核对静态值'
     m = re.fullmatch(r'([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)\s*([a-zA-Zμµ毫米微厘℃°%]*)', raw)
     if m and m[2].lower() != 'e' and math.isfinite(val := float(m[1])) and abs(val) <= 1e140:
+        if abs(val) < 1e-140 and not Decimal(m[1].lower().partition('e')[0]).is_zero():
+            return None, '', '非零数值过小（绝对值低于 1e-140），请核对指数或改用较小单位'
         return val, normalize(m[2]), ''
     return None, '', '不是可计算的有限数值'
 
@@ -219,7 +222,11 @@ def calculate(rows, unit, keep, source_unit):
         else:
             r['status'] = '单位不兼容' if src else '单位缺失'
             continue
-        r['value'] = r['number'] * r['factor']
+        converted = r['number'] * r['factor']
+        if r['number'] and abs(converted) < 1e-140:
+            r['status'] = '换算后数值过小（绝对值低于 1e-140），请改用较小目标单位'
+            continue
+        r['value'] = converted
         r['status'] = '有效'
         values[r['group']].append(r['value'])
     issues = Counter(r['status'] for r in rows if r['value'] is None)

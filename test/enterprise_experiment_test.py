@@ -112,6 +112,15 @@ class Experiment(unittest.TestCase):
         with self.assertRaisesRegex(Invalid, '数值列'):
             collect(self.csv('位移X(mm),位移Y(mm),位移\n1,2,3\n'))
 
+    def test_underflow(self):
+        data = collect(self.csv('值,单位\n1e-400,m\n-1e-400,m\n1e-320,μm\n1e-140,μm\n0,m\n-0.00e-400,μm\n1e-140,m\n'), unit='m')
+        self.assertEqual([r['value'] for r in data['rows']], [None]*4 + [0, 0, 1e-140])
+        self.assertIn('换算', data['rows'][3]['status'])
+        extreme = collect(self.csv('值\n1e-999999999999999999999\n0e-999999999999999999999\n2\n'))
+        self.assertEqual([r['value'] for r in extreme['rows']], [None, 0, 2])
+        with self.assertRaisesRegex(Invalid, '过小'):
+            collect(self.csv('值\n1e-400\n'))
+
     def test_source_units(self):
         results = collect(self.csv('直径(mm),单位\n1,mm\n2,cm\n'))
         self.assertIn('单位', results['rows'][1]['status'])
