@@ -31,6 +31,14 @@ const definitions = [consolidate, report, {
   name: 'enterprise-paper', displayName: '科研论文写作助手',
   description: '从本地全文核验引文，按研究问题撰写 Word 综述或试验论文，关联原始测量数据、分组图和计算表。',
   script: 'paper.py', requires: [literature, experiment]
+}, {
+  name: 'enterprise-ocr', displayName: '离线 OCR 校对',
+  description: '识别本地中英文扫描 PDF 或图片，逐页对照校正，确认后供论文阅读和引用。',
+  script: 'scan.py', requires: [literature]
+}, {
+  name: 'enterprise-audit', displayName: '论文引用核查助手',
+  description: '重读本地原件，检查 Word 稿的引句、编号、页段和证据版本，逐段列出修改建议与待核项。',
+  script: 'audit.py', requires: [literature]
 }]
 
 // Only the fixed installation payload is executable. Never discover skills from workspace entries.

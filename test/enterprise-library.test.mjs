@@ -49,6 +49,20 @@ it('L01 exposes two labeled user and model entries alongside all seven builtins 
   expect(await ctx.skills.list()).toHaveLength(7)
 })
 
+it('R05 requires installed evidence resources and leaves ordinary reading available without OCR', async () => {
+  for (const file of ['sources.py', 'evidence.py']) await fixture('enterprise-literature', file)
+  await fixture('enterprise-ocr', 'scan.py')
+  await fixture('enterprise-audit', 'audit.py')
+  registerEnterpriseSkills(ctx, root)
+  expect(await ctx.skills.get('enterprise-audit')).toMatchObject({ displayName: '论文引用核查助手' })
+  expect(await ctx.skills.get('enterprise-ocr')).toMatchObject({ displayName: '离线 OCR 校对' })
+  await rm(join(root, 'enterprise-ocr/scripts/scan.py'))
+  expect(await ctx.skills.get('enterprise-ocr')).toBeUndefined()
+  expect(await ctx.skills.get('enterprise-audit')).toBeTruthy()
+  await rm(join(root, 'enterprise-literature/scripts/sources.py'))
+  expect(await ctx.skills.get('enterprise-audit')).toBeUndefined()
+})
+
 it('R03 removes paper when an evidence dependency goes missing, retaining independent skills', async () => {
   for (const name of ['report', 'analyze']) await fixture('enterprise-experiment', name + '.py')
   for (const name of ['sources', 'evidence']) await fixture('enterprise-literature', name + '.py')

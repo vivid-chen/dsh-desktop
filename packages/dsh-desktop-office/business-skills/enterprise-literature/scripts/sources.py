@@ -148,6 +148,17 @@ def read_source(path):
     """Return original text blocks and the digest of the exact bytes parsed."""
     try:
         file, before = local_file(path)
+        if file.name.lower().endswith('.ocr.json'):
+            import runpy
+            reader = Path(__file__).resolve().parents[2] / 'enterprise-ocr/scripts/scan.py'
+            if reader.resolve(strict=True) != reader:
+                raise Invalid('请检查离线 OCR 安装目录。')
+            try:
+                return runpy.run_path(str(reader))['read_reviewed'](file)
+            except ValueError as exc:
+                raise Invalid(str(exc)) from None
+        if re.fullmatch(r'第\d+页\.txt', file.name, re.I) and (file.parent/'待核.ocr.json').exists():
+            raise Invalid('这是 OCR 校对页，请逐页对照扫描件并确认，再使用已核.ocr.json。')
         kind = file.suffix.lower()
         if kind not in {'.pdf', '.docx', '.txt', '.md'}:
             raise Invalid('请提供文字 PDF、DOCX、UTF-8 TXT 或 MD 文件。')

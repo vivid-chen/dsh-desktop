@@ -32,7 +32,7 @@ async function probe(appRoot, resources, fixtures) {
     }))
     const skills = await ctx.skills.list()
     const enterprise = ['enterprise-consolidate', 'enterprise-monthly-report', 'enterprise-code-review', 'enterprise-experiment',
-      'enterprise-literature', 'enterprise-paper']
+      'enterprise-literature', 'enterprise-paper', 'enterprise-ocr', 'enterprise-audit']
     for (const name of ['gov-doc-writing', 'meeting-recap', 'work-report-writer', 'research-writer',
       'saas-metrics-coach', 'dataset-health-audit', 'data-viz-gen', ...enterprise]) {
       assert.equal(skills.filter(row => row.name === name).length, 1, `Expected one packaged skill ${name}`)

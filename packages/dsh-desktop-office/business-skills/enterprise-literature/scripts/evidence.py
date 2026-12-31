@@ -49,7 +49,7 @@ def sentences(doc):
             label = re.sub(r'^[#*\s\d.、]+', '', line).rstrip('*：: ')
             stop = re.fullmatch('参考文献|references|bibliography', label, re.I)
             title = next((k for k, pat in HEADINGS.items() if re.fullmatch(pat, label, re.I)), None)
-            if title or stop or not parts or not block['loc'].startswith('PDF') or not line or \
+            if title or stop or not parts or not block['loc'].startswith(('PDF', 'OCR')) or not line or \
                     re.search(r'[。！？.!?]$', parts[-1].strip()) or re.match(r'^[^：:\s]{1,8}[：:]', line) or \
                     not parts[-1].strip() or parts[-1].strip() in HEADINGS:
                 parts.append('参考文献' if stop else title or raw)
