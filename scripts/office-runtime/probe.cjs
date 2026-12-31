@@ -31,7 +31,7 @@ async function probe(appRoot, resources, fixtures) {
       source: join(resources, 'office-runtime', 'primary-runtime')
     }))
     const skills = await ctx.skills.list()
-    const enterprise = ['enterprise-consolidate', 'enterprise-monthly-report']
+    const enterprise = ['enterprise-consolidate', 'enterprise-monthly-report', 'enterprise-code-review']
     for (const name of ['gov-doc-writing', 'meeting-recap', 'work-report-writer', 'research-writer',
       'saas-metrics-coach', 'dataset-health-audit', 'data-viz-gen', ...enterprise]) {
       assert.equal(skills.filter(row => row.name === name).length, 1, `Expected one packaged skill ${name}`)

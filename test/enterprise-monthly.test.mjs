@@ -21,8 +21,11 @@ it('L01 M01b loads both prepared enterprise skills, checks source parity and reo
     const plugin = await host.plugin(office, { resources })
     await plugin.await()
     const entries = await host.skills.list()
-    expect(new Set(entries.map(row => row.name)).size).toBe(9)
-    expect(entries).toHaveLength(9)
+    expect(new Set(entries.map(row => row.name)).size).toBe(entries.length)
+    for (const name of ['gov-doc-writing', 'meeting-recap', 'work-report-writer', 'research-writer',
+      'saas-metrics-coach', 'dataset-health-audit', 'data-viz-gen', 'enterprise-consolidate', 'enterprise-monthly-report']) {
+      expect(entries.some(row => row.name === name)).toBe(true)
+    }
     for (const item of entries) expect((await host.skills.get(item.name)).content.trim()).toBeTruthy()
     const scripts = []
     for (const [name, file] of [['enterprise-consolidate', 'consolidate.py'], ['enterprise-monthly-report', 'monthly.py']]) {

@@ -11,18 +11,27 @@ const consolidate = {
 const report = {
   name: 'enterprise-monthly-report', displayName: '企业月报生成',
   description: '从多部门材料生成可编辑的 Word 月报和 Excel 待办表，逐项关联来源并列出冲突。',
-  script: 'monthly.py'
+  script: 'monthly.py', requires: [consolidate]
 }
+const definitions = [consolidate, report, {
+  name: 'enterprise-code-review', displayName: '代码审查助手',
+  description: '只读审查当前 Git 改动、暂存内容或相对指定基线的变更，定位跨仓字段和空值回归，给出行号及验证建议。',
+  script: 'review.py'
+}]
 
 // Only the fixed installation payload is executable. Never discover skills from workspace entries.
 async function available(root, definition) {
+  for (const dependency of definition.requires ?? []) {
+    if (!await available(root, dependency)) return false
+  }
   const base = join(root, definition.name)
   const scripts = join(base, 'scripts')
   try {
     for (const dir of [root, base, scripts]) {
       if (!(await lstat(dir)).isDirectory()) return false
     }
-    for (const file of [join(base, 'SKILL.md'), join(scripts, definition.script)]) {
+    const required = [join(base, 'SKILL.md'), ...[definition.script, ...(definition.extraScripts ?? [])].map(s => join(scripts, s))]
+    for (const file of required) {
       const info = await lstat(file)
       if (!info.isFile() || info.size === 0) return false
     }
@@ -44,21 +53,20 @@ export function registerEnterpriseSkills(ctx, root) {
   return ctx.skills.registerProvider(control => ({
     name: provider,
     async list() {
-      // Reports require a checked consolidation, but consolidation can run independently.
-      if (!await available(root, consolidate)) return []
-      const entries = [candidate(consolidate)]
-      if (await available(root, report)) entries.push(candidate(report))
+      const entries = []
+      for (const item of definitions) if (await available(root, item)) entries.push(candidate(item))
       return entries
     },
     async get({ name }, { signal } = {}) {
       signal?.throwIfAborted()
-      if (name !== consolidate.name && name !== report.name) return undefined
+      const definition = definitions.find(item => item.name === name)
+      if (!definition) return undefined
       // Catalog entries can be cached. Recheck the dependency before loading a stale entry.
-      if (!await available(root, consolidate) || (name === report.name && !await available(root, report))) {
+      if (!await available(root, definition)) {
         control.invalidate()
         return undefined
       }
-      const entry = candidate(name === report.name ? report : consolidate)
+      const entry = candidate(definition)
       try {
         const body = await readFile(entry.locator, { encoding: 'utf8', signal })
         const content = body.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u, '').trim()

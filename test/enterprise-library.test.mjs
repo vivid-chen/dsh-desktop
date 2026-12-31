@@ -49,6 +49,18 @@ it('L01 exposes two labeled user and model entries alongside all seven builtins 
   expect(await ctx.skills.list()).toHaveLength(7)
 })
 
+it('D01 keeps review independent of monthly resources and unloads missing scripts', async () => {
+  const name = 'enterprise-code-review'
+  await fixture(name, 'review.py')
+  registerEnterpriseSkills(ctx, root)
+  expect(await ctx.skills.list()).toHaveLength(10)
+  expect(await ctx.skills.get(name)).toMatchObject({ displayName: '代码审查助手', content: 'Initial' })
+  await rm(join(root, consolidate, 'SKILL.md'))
+  expect(await ctx.skills.get(name)).toBeTruthy()
+  await rm(join(root, name, 'scripts/review.py'))
+  expect(await ctx.skills.get(name)).toBeUndefined()
+})
+
 it('L01 excludes a broken report without suppressing consolidation or the builtins', async () => {
   await writeFile(join(root, monthly, 'scripts/monthly.py'), '')
   registerEnterpriseSkills(ctx, root)
