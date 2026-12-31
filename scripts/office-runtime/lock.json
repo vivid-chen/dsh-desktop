@@ -177,6 +177,38 @@
       "sha256": "971d7d5f223a7a808662229df1ef69893809d8457d834e6373d3854bc1782cbf",
       "model": "rapidocr_onnxruntime/models/ch_PP-OCRv4_rec_infer.onnx",
       "modelSha256": "48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/6b/34/acf6d4eecfe5bcf69a19683eef5e1afc4cd1072f65583e1189ab8d903bbe/coloredlogs-15.0.2-py2.py3-none-any.whl",
+      "sha256": "1b36ffc4103ce4ff3ad35c4d442b5d536f9352663eaf3e84756bb2f3470a9afb"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/e6/7f/bcc7654037a71c703a330be75a85a76b0b548c8d0edbfe092a662d268724/flatbuffers-26.12.11-py3-none-any.whl",
+      "sha256": "d66fbef33012bcb895eed8254f91ced8c3d5ef4ed6019ae3fe96195edd53e6b3"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/23/2a/7db7d97bcb0e3ba7846805b745aa1eb3acbce80f0028c9828056e09b6273/humanfriendly-10.1-py2.py3-none-any.whl",
+      "sha256": "4b81ab6caae69668d04ba85f5446bf193a96e98ecc585ed211043892e912ac87"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/43/e3/7d92a15f894aa0c9c4b49b8ee9ac9850d6e63b03c9c32c0367a13ae62209/mpmath-1.3.0-py3-none-any.whl",
+      "sha256": "a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/ba/7b/5504f91c9c2733f693d7759e50ede5d27119d4da7e5836c46d3b5ff81d56/packaging-26.4-py3-none-any.whl",
+      "sha256": "81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/f3/bc/b6e53029e29a62f5c1d0390027f4e05232454fa94a4dc888e99aaa7d78ae/protobuf-7.37.1-py3-none-any.whl",
+      "sha256": "4bd055200f6efc2ce1a7bdfc73c9849092b2c12b3a3f6be4d39cc1d1c4a7331d"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/48/83/a5ab852412416a7fe846ef0e14aff67a0a6904aecfd4c7933260bb96952e/pyreadline3-5.0.5-py3-none-any.whl",
+      "sha256": "b22425ab6c426eec6e039be4090202ab57f22ba5bc07bf446396a5d9f5a990d3"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/a2/09/77d55d46fd61b4a135c444fc97158ef34a095e5681d0a6c10b75bf356191/sympy-1.14.0-py3-none-any.whl",
+      "sha256": "e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5"
     }
   ],
   "pythonPackages": {
@@ -195,6 +227,14 @@
     "typing_extensions": "4.16.0",
     "et_xmlfile": "2.0.0",
     "onnxruntime": "1.22.1",
-    "pypdfium2": "5.16.1"
+    "pypdfium2": "5.16.1",
+    "coloredlogs": "15.0.2",
+    "flatbuffers": "26.12.11",
+    "humanfriendly": "10.1",
+    "mpmath": "1.3.0",
+    "packaging": "26.4",
+    "protobuf": "7.37.1",
+    "pyreadline3": "5.0.5",
+    "sympy": "1.14.0"
   }
 }

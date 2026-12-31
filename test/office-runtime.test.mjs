@@ -149,6 +149,24 @@ describe('Office runtime assembly', () => {
     }
   })
 
+  it('omits the locked SymPy manual without enabling other data destinations', async () => {
+    const output = await temporary()
+    const wheel = join(output, 'sympy.whl')
+    const manual = 'sympy-1.14.0.data/data/share/man/man1/isympy.1'
+    await writeFile(wheel, zipSync({ [manual]: strToU8('man page'), 'sympy/__init__.py': strToU8('# package') }))
+    const lock = JSON.parse(await readFile(join(root, 'scripts/office-runtime/lock.json'), 'utf8'))
+    const { sha256 } = lock.wheels.find(item => item.url.endsWith('/sympy-1.14.0-py3-none-any.whl'))
+    await expect(unpackWheel(wheel, output)).rejects.toThrow('unsupported wheel scheme')
+    await expect(unpackWheel(wheel, output, '0'.repeat(64))).rejects.toThrow('unsupported wheel scheme')
+    await unpackWheel(wheel, output, sha256)
+    expect(await readFile(join(output, 'sympy/__init__.py'), 'utf8')).toBe('# package')
+    await expect(readFile(join(output, manual))).rejects.toMatchObject({ code: 'ENOENT' })
+    for (const entry of [manual + '.py', manual.replace('isympy.1', 'extra.1'), manual.replace('sympy-', 'other-')]) {
+      await writeFile(wheel, zipSync({ [entry]: strToU8('not allowed') }))
+      await expect(unpackWheel(wheel, output, sha256)).rejects.toThrow('unsupported wheel scheme')
+    }
+  })
+
   it('creates valid Office packages with the prepared Python and checks their document contents', async () => {
     const output = await temporary()
     const runtime = join(root, '.build/office-runtime/primary-runtime')

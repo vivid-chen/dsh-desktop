@@ -52,13 +52,17 @@ export async function downloadAsset(url, sha256, cache) {
   return destination
 }
 
-export async function unpackWheel(archive, destination) {
+export async function unpackWheel(archive, destination, verifiedDigest) {
   const files = unzipSync(await readFile(archive))
   for (const [name, bytes] of Object.entries(files)) {
     const parts = name.split('/')
     if (name.includes('\\') || name.startsWith('/') || parts.some(part => part === '..' || part.includes(':'))) {
       throw new Error(`Office runtime: unsafe wheel entry ${name}`)
     }
+    // The pinned SymPy wheel includes a Unix CLI manual outside site-packages.
+    // Never install it or allow arbitrary .data/data paths for any package.
+    if (name === 'sympy-1.14.0.data/data/share/man/man1/isympy.1' &&
+      lock.wheels.some(w => w.sha256 === verifiedDigest && w.url.endsWith('/sympy-1.14.0-py3-none-any.whl'))) continue
     const [directory, scheme] = parts
     if (directory?.endsWith('.data') && scheme !== '' && scheme !== 'scripts') {
       throw new Error(`Office runtime: unsupported wheel scheme ${name}`)
@@ -135,7 +139,7 @@ export async function prepareOfficeRuntime({ target = officeTarget(), output = j
     for (const wheel of [...artifact.wheels, ...artifact.ocrWheels, ...lock.wheels]) {
       const archive = await downloadAsset(wheel.url, wheel.sha256, cache)
       if (!wheel.model) {
-        await unpackWheel(archive, sitePackages)
+        await unpackWheel(archive, sitePackages, wheel.sha256)
         continue
       }
       // Only the pinned recognizer, never the package's Python pipeline or model loaders.
