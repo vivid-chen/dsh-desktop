@@ -20,6 +20,17 @@ for name, version in manifest['pythonPackages'].items():
     assert importlib.metadata.version(name) == version, name
 assert numpy.arange(4).sum() == 6
 assert pandas.DataFrame({'n': [1, 2]}).n.sum() == 3
+if 'onnxruntime' in manifest['pythonPackages']:
+    import hashlib
+    import sysconfig
+    import onnxruntime as ort
+    import pypdfium2
+    ort.disable_telemetry_events()
+    folder = pathlib.Path(sysconfig.get_path('purelib')) / 'dsh_ocr_assets'
+    model = folder / 'rec.onnx'
+    assert (folder / 'LICENSE.txt').is_file() and (folder / 'SOURCE.txt').is_file()
+    assert hashlib.sha256(model.read_bytes()).hexdigest() == (folder / 'SOURCE.txt').read_text().splitlines()[-1]
+    assert 'CPUExecutionProvider' in ort.get_available_providers()
 root.mkdir(parents=True, exist_ok=True)
 if 'pypdf' in manifest['pythonPackages']:
     import pypdf

@@ -132,8 +132,23 @@ export async function prepareOfficeRuntime({ target = officeTarget(), output = j
     const windows = target === 'win-x64'
     const pythonLib = join(dependencies, 'python', ...(windows ? ['Lib'] : ['lib', `python${lock.pythonVersion.split('.').slice(0, 2).join('.')}`]))
     const sitePackages = join(pythonLib, 'site-packages')
-    for (const wheel of [...artifact.wheels, ...lock.wheels]) {
-      await unpackWheel(await downloadAsset(wheel.url, wheel.sha256, cache), sitePackages)
+    for (const wheel of [...artifact.wheels, ...artifact.ocrWheels, ...lock.wheels]) {
+      const archive = await downloadAsset(wheel.url, wheel.sha256, cache)
+      if (!wheel.model) {
+        await unpackWheel(archive, sitePackages)
+        continue
+      }
+      // Only the pinned recognizer, never the package's Python pipeline or model loaders.
+      const model = unzipSync(await readFile(archive), { filter: row => row.name === wheel.model })[wheel.model]
+      if (!model || createHash('sha256').update(model).digest('hex') !== wheel.modelSha256) {
+        throw new Error('Office runtime: invalid OCR model')
+      }
+      const assets = join(sitePackages, 'dsh_ocr_assets')
+      await mkdir(assets)
+      await writeFile(join(assets, 'rec.onnx'), model)
+      const licenses = join(sitePackages, `pypdfium2-${lock.pythonPackages.pypdfium2}.dist-info/licenses/LICENSES`)
+      await cp(join(licenses, 'Apache-2.0.txt'), join(assets, 'LICENSE.txt'))
+      await writeFile(join(assets, 'SOURCE.txt'), `PaddleOCR PP-OCRv4, RapidAI RapidOCR (Apache-2.0)\n${wheel.url}\n${wheel.model}\n${wheel.modelSha256}\n`)
     }
     await stripUnusedPythonPayload(dependencies, pythonLib, sitePackages)
     const manifest = {

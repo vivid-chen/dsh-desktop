@@ -111,6 +111,21 @@ describe('Office runtime assembly', () => {
     }
   })
 
+  it('pins OCR assets for each desktop CPU runtime, including portable Linux wheels', async () => {
+    const lock = JSON.parse(await readFile(join(root, 'scripts/office-runtime/lock.json'), 'utf8'))
+    for (const [name, artifact] of Object.entries(lock.targets)) {
+      expect(artifact.ocrWheels).toHaveLength(2)
+      for (const wheel of artifact.ocrWheels) {
+        const url = new URL(wheel.url)
+        expect(url.hostname).toBe('files.pythonhosted.org')
+        expect(wheel.sha256).toMatch(/^[a-f0-9]{64}$/)
+        if (name === 'linux-x64') expect(url.pathname).toMatch(/manylinux_2_(17|27|28)_x86_64/)
+      }
+    }
+    expect(lock.wheels.filter(w => w.model)).toHaveLength(1)
+    expect(lock.wheels.find(w => w.model).modelSha256).toMatch(/^[a-f0-9]{64}$/)
+  })
+
   it('rejects corrupt cached input and removes stale payload when preparation fails', async () => {
     const cache = await temporary()
     const digest = createHash('sha256').update('good').digest('hex')
