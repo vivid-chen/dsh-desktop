@@ -47,6 +47,7 @@ import { desktopMenuMessages } from './menu-messages'
 import { usesDesktopCaption, type DesktopMenuCommand } from '../../shared/desktop-menu'
 import { intranetStorage } from '../enterprise/intranet-storage'
 import { createIntranetAccount } from '../enterprise/intranet-account'
+import { knowledgeAction, listMarketSkills } from '../enterprise/market-catalog'
 import { isCitationSessionId } from '../../shared/intranet-model-route'
 import { parseWindowsMenuRequest, windowsMenuTemplate } from '../windows-menu'
 import { applyMacosWindowBackdrop } from '../macos-window-backdrop'
@@ -1680,7 +1681,13 @@ async function main(): Promise<void> {
       return presentMarket(signal, access, {
         dshHome, pnpmEntryPath: pnpm, nodeExecutablePath: electronNodeExecutable(process.execPath),
         dshEntryPath: installedDshEntryPath(runtime)
-      }, locale, packagedPagePath('market.html'), window)
+      }, locale, packagedPagePath('market.html'), window, async (action, request) => {
+        const client = intranetAccount?.knowledge()
+        if (!client || client.signal !== signal || signal.aborted) throw new Error('Market unavailable')
+        if (action === 'skills') return listMarketSkills(join(primaryRuntime, '..', 'business-skills'))
+        return knowledgeAction(client, async () => Boolean(await presentKnowledge(
+          client, locale, packagedPagePath('knowledge.html'), window)), action === 'openKnowledge', request)
+      })
     },
     openKnowledge: (client, locale) => presentKnowledge(client, locale, packagedPagePath('knowledge.html'), window),
     storage: () => intranetStorage(app.getPath('userData'), safeStorage),

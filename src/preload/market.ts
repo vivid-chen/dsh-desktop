@@ -10,6 +10,9 @@ async function request(...args: MarketRequest) {
 if (process.isMainFrame && /^dsh-desktop:\/\/desktop\/market\.html\?locale=(zh|en)$/.test(location.href)) {
   contextBridge.exposeInMainWorld('dshMarket', {
     list: () => request('list'),
+    skills: () => request('skills'),
+    checkKnowledge: () => request('checkKnowledge'),
+    openKnowledge: () => request('openKnowledge'),
     install: (name: string, version: string) => request('install', name, version)
   })
 }

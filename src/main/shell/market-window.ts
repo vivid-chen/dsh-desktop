@@ -7,13 +7,13 @@ import { MARKET_CHANNEL } from '../../shared/market-actions'
 import { DESKTOP_SCHEME, desktopResourceUrl } from '../desktop-protocol'
 import { ownsReader } from '../enterprise/intranet-reader'
 import { createIntranetMarket } from '../enterprise/intranet-market'
-import { createMarketActions } from '../enterprise/market-actions'
+import { createMarketActions, type MarketPanel } from '../enterprise/market-actions'
 
 const windows = new WeakMap<AbortSignal, BrowserWindow>()
 type Market = Parameters<typeof createIntranetMarket>
 
 export async function presentMarket(owner: AbortSignal, access: Market[1], runtime: Market[0],
-  locale: string, pagePath: string, parent?: BrowserWindow) {
+  locale: string, pagePath: string, parent?: BrowserWindow, panel?: MarketPanel) {
   if (owner.aborted || parent?.isDestroyed()) return
   const current = windows.get(owner)
   if (current && !current.isDestroyed()) {
@@ -27,7 +27,7 @@ export async function presentMarket(owner: AbortSignal, access: Market[1], runti
   const isolated = session.fromPartition('market-' + randomUUID(), { cache: false })
   const window = new BrowserWindow({
     parent, width: 850, height: 660, minWidth: 370, minHeight: 440, show: false,
-    title: lang === 'zh' ? '插件市场' : 'Plugin marketplace',
+    title: lang === 'zh' ? '扩展与插件' : 'Extensions',
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#191b20' : '#ffffff',
     webPreferences: { session: isolated, sandbox: true, contextIsolation: true, webSecurity: true,
       nodeIntegration: false, devTools: false, spellcheck: false,
@@ -35,7 +35,7 @@ export async function presentMarket(owner: AbortSignal, access: Market[1], runti
   })
   windows.set(owner, window)
   const market = createIntranetMarket(runtime, access, owner)
-  const actions = createMarketActions(market)
+  const actions = createMarketActions(market, panel)
   const contents = window.webContents
   const destroy = () => { if (!window.isDestroyed()) window.destroy() }
   window.once('closed', () => {
