@@ -16,12 +16,12 @@ const report = {
 }
 const experiment = {
   name: 'enterprise-experiment', displayName: '试验数据分析与绘图',
-  description: '核对 CSV 或 Excel 试验读数、单位与重复编号，按组比较测量值、均值和样本标准差，生成可复算工作簿、图与简报。可以说“按工况分析这张位移表，画均值对比图。”',
+  description: '核对 CSV 或 Excel 试验读数、单位与重复编号，按组比较测量值、均值和样本标准差，生成可复算工作簿、图与简报，支持试验可复现性检查。可以说“按工况分析这张位移表，画均值对比图。”',
   script: 'report.py', extraScripts: ['analyze.py']
 }
 const literature = {
   name: 'enterprise-literature', displayName: '论文阅读与文献对比',
-  description: '离线精读本地论文，比较研究方法、样本量、结论与局限，记录原句和出处，回查页段与原件版本。可以说“对比这两篇论文的结论和局限，标出原文页段。”',
+  description: '离线文献证据核查与多篇论文深度对比，回查原句、页段与版本，对照工况、方法、样本量、结论和局限。可以说“这几篇为什么结论不同？请核查原文，列出不能直接比较的条件。”',
   script: 'evidence.py', extraScripts: ['sources.py']
 }
 const audit = {
