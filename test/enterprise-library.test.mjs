@@ -1,0 +1,98 @@
+import { mkdtemp, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Context } from '@deepseek-ai/cordis'
+import SkillRegistry, { renderSkillContent } from '@deepseek-ai/dsh-skill'
+import * as desktopOffice from '../packages/dsh-desktop-office/index.js'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { registerBusinessSkills } from '../packages/dsh-desktop-office/lib/business-skills.js'
+import { registerEnterpriseSkills } from '../packages/dsh-desktop-office/lib/enterprise-skills.js'
+
+const consolidate = 'enterprise-consolidate'
+const monthly = 'enterprise-monthly-report'
+let ctx, root
+async function fixture(name, script) {
+  await mkdir(join(root, name, 'scripts'), { recursive: true })
+  await writeFile(join(root, name, 'scripts', script), '# synthetic script')
+  await writeFile(join(root, name, 'SKILL.md'), '---\nname: ' + name + '\n---\nInitial')
+}
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'dsh-employee-'))
+  ctx = new Context()
+  await ctx.plugin(SkillRegistry, {})
+  registerBusinessSkills(ctx)
+  await fixture(consolidate, 'consolidate.py')
+  await fixture(monthly, 'monthly.py')
+})
+afterEach(async () => {
+  await ctx.fiber.dispose()
+  await rm(root, { recursive: true, force: true })
+})
+
+it('L01 exposes two labeled user and model entries alongside all seven builtins and loads bodies on demand', async () => {
+  await fixture('unlisted', 'unknown.py')
+  const dispose = registerEnterpriseSkills(ctx, root)
+  const rows = await ctx.skills.list()
+  expect(rows).toHaveLength(9)
+  expect(new Set(rows.map(row => row.name)).size).toBe(9)
+  for (const [name, displayName] of [[consolidate, '企业多文档汇总'], [monthly, '企业月报生成']]) {
+    const row = rows.find(item => item.name === name)
+    expect(row).toMatchObject({ name, displayName, invocation: { modelInvocable: true, userInvocable: true } })
+    expect(row).not.toHaveProperty('content')
+    await writeFile(join(root, name, 'SKILL.md'), '---\r\nname: ' + name + '\r\n---\r\nUpdated')
+    const loaded = await ctx.skills.get(name)
+    expect(loaded.content).toBe('Updated')
+    expect(renderSkillContent(loaded)).toContain(join(root, name))
+  }
+  expect(await ctx.skills.get('unlisted')).toBeUndefined()
+  await dispose()
+  expect(await ctx.skills.list()).toHaveLength(7)
+})
+
+it('L01 excludes a broken report without suppressing consolidation or the builtins', async () => {
+  await writeFile(join(root, monthly, 'scripts/monthly.py'), '')
+  registerEnterpriseSkills(ctx, root)
+  expect(await ctx.skills.list()).toHaveLength(8)
+  expect(await ctx.skills.get(monthly)).toBeUndefined()
+  expect((await ctx.skills.get(consolidate)).content).toBe('Initial')
+})
+
+it('L01 invalidates cached discovery when the prerequisite disappears and refuses stale report loads', async () => {
+  registerEnterpriseSkills(ctx, root)
+  expect(await ctx.skills.list()).toHaveLength(9)
+  await rm(join(root, consolidate, 'SKILL.md'))
+  expect(await ctx.skills.get(monthly)).toBeUndefined()
+  expect(await ctx.skills.list()).toHaveLength(7)
+  expect(await ctx.skills.get('work-report-writer')).toBeTruthy()
+})
+
+it('L01 ignores untrusted locators, aborts canceled reads and rejects linked script directories', async () => {
+  let provider
+  registerEnterpriseSkills({ skills: { registerProvider: create => { provider = create({ invalidate: vi.fn() }) } } }, root)
+  expect(await provider.get({ name: '../unlisted' })).toBeUndefined()
+  expect((await provider.get({ name: monthly, locator: 'bad-path' })).content).toBe('Initial')
+  await expect(provider.get({ name: monthly }, { signal: AbortSignal.abort() })).rejects.toMatchObject({ name: 'AbortError' })
+  const dir = join(root, consolidate, 'scripts')
+  await rename(dir, join(root, 'other'))
+  await symlink(join(root, 'other'), dir, process.platform === 'win32' ? 'junction' : 'dir')
+  expect(await provider.list()).toEqual([])
+})
+
+it('L01 suppresses Python-based enterprise actions when the installation runtime is unavailable', async () => {
+  const host = new Context()
+  try {
+    await host.plugin(SkillRegistry, {})
+    await mkdir(join(root, 'templates'))
+    await writeFile(join(root, 'templates/catalog.json'), '[]')
+    await mkdir(join(root, 'business-skills'))
+    for (const name of [monthly, consolidate]) await rename(join(root, name), join(root, 'business-skills', name))
+    const plugin = await host.plugin(desktopOffice, { resources: root })
+    await plugin.await()
+    const rows = await host.skills.list()
+    expect(rows).toHaveLength(7)
+    expect(rows.some(row => row.name === 'work-report-writer')).toBe(true)
+    expect(await host.skills.get(monthly)).toBeUndefined()
+  } finally {
+    await host.fiber.dispose()
+  }
+})

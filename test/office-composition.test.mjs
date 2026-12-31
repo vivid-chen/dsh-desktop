@@ -14,7 +14,7 @@ function fixture() {
   const runtime = { officeSkills: { name: 'adapted-skills' }, workspaceDependencies: { name: 'adapted-runtime', resolvePrimaryRuntime: vi.fn() } }
   const routes = {}
   const scoped = { officeModes: { native: true }, tools: { register: vi.fn() }, inject: vi.fn((deps, callback) => callback(routes)) }
-  const ctx = { plugin: vi.fn(), logger: { warn: vi.fn() }, inject: vi.fn((deps, callback) => callback(scoped)) }
+  const ctx = { plugin: vi.fn(), skills: { registerProvider: vi.fn() }, logger: { warn: vi.fn() }, inject: vi.fn((deps, callback) => callback(scoped)) }
   return { modes, runtime, routes, scoped, ctx }
 }
 
@@ -27,6 +27,7 @@ describe('Office composition seam', () => {
   it('shares workflows with caller-owned modes and runtime registration, without requiring officeModes', async () => {
     const { modes, runtime, ctx, scoped, routes } = fixture()
     await composeOffice(ctx, { resources: payload, cli }, modes, runtime)
+    expect(ctx.skills.registerProvider).toHaveBeenCalledOnce()
     expect(runtime.workspaceDependencies.resolvePrimaryRuntime).toHaveBeenCalledWith(primaryRuntime)
     expect(ctx.plugin).toHaveBeenNthCalledWith(1, runtime.workspaceDependencies, { source: primaryRuntime })
     expect(ctx.plugin).toHaveBeenNthCalledWith(2, runtime.officeSkills, expect.objectContaining({ cli }))
@@ -34,6 +35,13 @@ describe('Office composition seam', () => {
     expect(registerOfficeContext).toHaveBeenLastCalledWith(scoped, {}, modes)
     expect(registerOfficeRoutes).toHaveBeenLastCalledWith(routes, {}, modes)
     expect(scoped.tools.register).toHaveBeenCalledTimes(2)
+  })
+  it('keeps native workflows available if the enterprise provider cannot register', async () => {
+    const { modes, runtime, ctx, scoped } = fixture()
+    ctx.skills.registerProvider.mockImplementation(() => { throw new Error('sensitive source details') })
+    await composeOffice(ctx, { resources: payload, cli }, modes, runtime)
+    expect(scoped.tools.register).toHaveBeenCalledTimes(2)
+    expect(ctx.logger.warn).toHaveBeenCalledWith('desktop-office: enterprise skills unavailable')
   })
   it('retains native injected modes when no override is supplied', async () => {
     const { runtime, ctx, scoped } = fixture()

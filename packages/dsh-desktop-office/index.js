@@ -2,6 +2,7 @@ import { isAbsolute, join } from 'node:path'
 import { resolvePrimaryRuntime } from '@deepseek-ai/dsh-tool-workspace-dependencies'
 import { createTemplateLibrary } from './lib/templates.js'
 import { registerBusinessSkills } from './lib/business-skills.js'
+import { registerEnterpriseSkills } from './lib/enterprise-skills.js'
 import { registerOfficeContext, registerOfficeRoutes } from './lib/modes.js'
 import { templateTool } from './lib/template-tool.js'
 import { createDocxWorkflow, docxWriteTool, registerDocxDelivery } from './lib/docx-workflow.js'
@@ -11,6 +12,13 @@ export const inject = ['skills']
 
 async function registerOfficeWorkflows(ctx, config, { modes, runtimeReady }) {
   registerBusinessSkills(ctx, join(config.resources, 'business-skills'))
+  if (runtimeReady) {
+    try {
+      registerEnterpriseSkills(ctx, join(config.resources, 'business-skills'))
+    } catch {
+      ctx.logger?.warn?.('desktop-office: enterprise skills unavailable')
+    }
+  }
   const builtins = await createTemplateLibrary(join(config.resources, 'templates'))
   const home = process.env.DSH_HOME
   let library = builtins

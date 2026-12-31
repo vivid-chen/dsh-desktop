@@ -31,9 +31,16 @@ async function probe(appRoot, resources, fixtures) {
       source: join(resources, 'office-runtime', 'primary-runtime')
     }))
     const skills = await ctx.skills.list()
-    for (const name of ['gov-doc-writing', 'data-viz-gen']) {
+    const enterprise = ['enterprise-consolidate', 'enterprise-monthly-report']
+    for (const name of ['gov-doc-writing', 'meeting-recap', 'work-report-writer', 'research-writer',
+      'saas-metrics-coach', 'dataset-health-audit', 'data-viz-gen', ...enterprise]) {
+      assert.equal(skills.filter(row => row.name === name).length, 1, `Expected one packaged skill ${name}`)
       const skill = await ctx.skills.get(name)
       assert(skill, `Missing business skill ${name}`)
+      if (enterprise.includes(name)) {
+        assert.equal(skill.provider, 'dsh-desktop-office-enterprise')
+        assert(skill.invocation.userInvocable && skill.invocation.modelInvocable && skill.content.trim())
+      }
       assert.equal(resolve(skill.resourceBase.path), join(resources, 'office-runtime', 'business-skills', name), `Unexpected resources for ${name}`)
     }
     const entry = pathToFileURL(host.resolve('dsh-desktop-office'))
@@ -101,7 +108,7 @@ async function probe(appRoot, resources, fixtures) {
       for (const fiber of nativeFibers.reverse()) await fiber.dispose()
       await rm(scratch, { recursive: true, force: true })
     }
-    console.log('Packaged Office plugin activated; seven templates, two business skills and the official runtime resolve current physical resources')
+    console.log('Packaged Office plugin activated; seven templates, seven business skills, two enterprise skills and the official runtime resolve current physical resources')
   } finally {
     for (const fiber of fibers.reverse()) await fiber.dispose()
   }
