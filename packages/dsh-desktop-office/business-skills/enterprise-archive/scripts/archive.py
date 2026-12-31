@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import runpy
 import sys
+from unicodedata import normalize
 
 from docx import Document
 from docx.shared import Cm, Pt, RGBColor
@@ -21,7 +22,13 @@ LIMIT = '仅核对登记内容。实物、权限、密级、签章、档号与�
 
 
 def missing(value):
-    return not value or re.search(r'待[填核补定查]|无依据|未提供|未知|不详|^无$|^暂无$|^TBD$|^N/A$|<<|^×+', value, re.I)
+    text = re.sub(r'\s+', '', normalize('NFKC', value))
+    compact = ''.join(c for c in text if c.isalnum()).casefold()
+    return (not compact or compact in {'无','暂无','无记录','空白','空','不适用','未录入','未登记','暂缺',
+                                      '待','待完善','待录入','待审核','tbd','na','none','null','unknown'}
+            or re.fullmatch(r'x{2,}', compact)
+            or re.search(r'待[填核补定查]|待确认|未确认|未填|未提供|未明确|未确定|无依据|未知|不详|请填写', compact)
+            or '<<' in text or text.startswith('×'))
 
 
 def sheet(book, title, labels, rows, widths):
@@ -128,6 +135,7 @@ FIELDS_RE = re.compile(r'^('+'|'.join(FIELDS+list(ALIASES))+r')(?: *[:：\t] *|�
 def compare(book, files):
     require(2 <= len(files) <= 12, '请选择 2 至 12 份已获准的不同正文。')
     sources, seen, facts = [], set(), defaultdict(lambda: defaultdict(list))
+    stems = Counter(Path(name).stem.casefold() for name in files)
     number = 0
     for i, name in enumerate(files, 1):
         require(Path(name).suffix.lower() in ('.txt', '.md', '.pdf', '.docx'), '请用文字 PDF、DOCX、TXT 或 MD。')
@@ -146,8 +154,9 @@ def compare(book, files):
                 number += 1
                 require(number <= 2000 and len(value) <= 500, '请分批核对，每批最多 2000 条，单项 500 字。')
                 facts[ALIASES.get(key,key)][code].append((value,block['loc']))
+        notice = '同名材料，先核版本与范围。' if stems[Path(name).stem.casefold()] > 1 else ''
         sources.append([code, name, number-start or '未识别', doc['sha256'],
-                        '；'.join(doc['warnings'][:4]) or '仅显式字段，需回原件核实'])
+                        notice + ('；'.join(doc['warnings'][:4]) or '仅显式字段，需回原件核实')])
     summary, detail = [], []
     for label in FIELDS:
         if label not in facts:

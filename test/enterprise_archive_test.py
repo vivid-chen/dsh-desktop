@@ -81,6 +81,32 @@ class Archive(unittest.TestCase):
         self.assertIn('未识别', first)
         self.assertNotIn('相同', first)
 
+    def test_placeholder_sources(self):
+        for n in ('甲','乙'):
+            (self.work/n).mkdir()
+            (self.work/n/'同名.txt').write_text(
+                f'{n}\n版本号：—\n项目名称：未填写\n编制日期：待确认\n题名：？？\n软件全称：记录工具\n'
+                + ('项目编号：待核' if n=='甲' else '项目编号：01'), encoding='utf8')
+        output = self.cli('同名','甲/同名.txt','乙/同名.txt',compare=True)
+        wb = load_workbook(output/'跨文档核对.xlsx')
+        summary = {r[0]:r[1] for r in list(wb['核对摘要'].values)[1:]}
+        self.assertEqual(summary['软件全称'],'已提取文字相同')
+        self.assertEqual(summary['项目编号'],'证据不足')
+        for tag in ['版本号','项目名称','编制日期','题名']:
+            self.assertEqual(summary[tag], '未识别有效值')
+        self.assertIn('同名材料', str(list(wb['来源'].values)))
+
+    def test_placeholder_ids(self):
+        b, f = self.register()
+        ids = [None,'   ','—','未填','待确认','……','？？','（待补）','N/A','___','未 填 写','暂无','不详','XXX']
+        for code in ids:
+            for title in ['应交','实有']:
+                b[title].append([code, '报告','1','1','内部','审签表第3行','清单1'])
+        b.save(f)
+        result = self.cli('缺号','模板/归档登记.xlsx')
+        sheet = load_workbook(result/'归档核对.xlsx')['逐项核对']
+        self.assertEqual(sum('补编号后再配对' in r[3] for r in list(sheet.values)[1:]),2*len(ids))
+
     def test_refuse(self):
         b, f = self.register()
         b['应交']['A2']='=1+2'
