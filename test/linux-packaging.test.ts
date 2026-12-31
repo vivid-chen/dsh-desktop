@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 
@@ -7,6 +8,16 @@ const development = require('../electron-builder.linux-dev.cjs')
 const production = require('../electron-builder.linux.cjs')
 
 describe('Linux native packaging', () => {
+  it('uses the offline DeepSeek Harness launcher artwork for both Linux channels', () => {
+    const icon = 'build/offline-linux-icon.png'
+    for (const config of [production, development]) {
+      expect(config.linux.icon).toBe(icon)
+    }
+    const png = readFileSync(new URL('../' + icon, import.meta.url))
+    expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a')
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1024, 1024])
+  })
+
   it('accepts both channels with the installed builder schema', async () => {
     const { validateConfiguration } = require('app-builder-lib/out/util/config/config.js')
     for (const config of [production, development]) {

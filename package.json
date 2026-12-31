@@ -614,7 +614,7 @@
       ],
       "executableName": "dsh-desktop",
       "maintainer": "DataElement",
-      "icon": "build/app-icon.png",
+      "icon": "build/offline-linux-icon.png",
       "category": "Utility",
       "artifactName": "dsh-desktop-linux-${arch}-${version}.${ext}"
     },
