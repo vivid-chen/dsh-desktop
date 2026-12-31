@@ -62,5 +62,9 @@ export function createIntranetRoutes(platform: string, profile: string) {
     latest = null
     apply()
   }
-  return { enabled, receive, connect, authorize, close }
+  // Only a route installed by this Host is evidence of an active grant.
+  function activityProvider() {
+    return remove && latest && !closed ? prefix + latest.grantId : undefined
+  }
+  return { enabled, receive, connect, authorize, close, activityProvider }
 }
