@@ -49,6 +49,17 @@ it('L01 exposes two labeled user and model entries alongside all seven builtins 
   expect(await ctx.skills.list()).toHaveLength(7)
 })
 
+it('E02 loads experiment analysis only with both installation scripts', async () => {
+  const name = 'enterprise-experiment'
+  await fixture(name, 'report.py')
+  await fixture(name, 'analyze.py')
+  registerEnterpriseSkills(ctx, root)
+  expect(await ctx.skills.get(name)).toMatchObject({ displayName: '试验数据分析与绘图', content: 'Initial' })
+  await rm(join(root, name, 'scripts/analyze.py'))
+  expect(await ctx.skills.get(name)).toBeUndefined()
+  expect(await ctx.skills.list()).toHaveLength(9)
+})
+
 it('D01 keeps review independent of monthly resources and unloads missing scripts', async () => {
   const name = 'enterprise-code-review'
   await fixture(name, 'review.py')

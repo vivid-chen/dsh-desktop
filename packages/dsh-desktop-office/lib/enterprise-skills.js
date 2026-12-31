@@ -17,6 +17,10 @@ const definitions = [consolidate, report, {
   name: 'enterprise-code-review', displayName: '代码审查助手',
   description: '只读审查当前 Git 改动、暂存内容或相对指定基线的变更，定位跨仓字段和空值回归，给出行号及验证建议。',
   script: 'review.py'
+}, {
+  name: 'enterprise-experiment', displayName: '试验数据分析与绘图',
+  description: '核对 CSV 或 Excel 试验读数、单位与重复编号，按组比较测量值、均值和样本标准差，生成可复算工作簿、图与简报。',
+  script: 'report.py', extraScripts: ['analyze.py']
 }]
 
 // Only the fixed installation payload is executable. Never discover skills from workspace entries.

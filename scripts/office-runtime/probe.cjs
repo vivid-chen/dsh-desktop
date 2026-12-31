@@ -31,7 +31,7 @@ async function probe(appRoot, resources, fixtures) {
       source: join(resources, 'office-runtime', 'primary-runtime')
     }))
     const skills = await ctx.skills.list()
-    const enterprise = ['enterprise-consolidate', 'enterprise-monthly-report', 'enterprise-code-review']
+    const enterprise = ['enterprise-consolidate', 'enterprise-monthly-report', 'enterprise-code-review', 'enterprise-experiment']
     for (const name of ['gov-doc-writing', 'meeting-recap', 'work-report-writer', 'research-writer',
       'saas-metrics-coach', 'dataset-health-audit', 'data-viz-gen', ...enterprise]) {
       assert.equal(skills.filter(row => row.name === name).length, 1, `Expected one packaged skill ${name}`)
@@ -108,7 +108,7 @@ async function probe(appRoot, resources, fixtures) {
       for (const fiber of nativeFibers.reverse()) await fiber.dispose()
       await rm(scratch, { recursive: true, force: true })
     }
-    console.log('Packaged Office plugin activated; seven templates, seven business skills, two enterprise skills and the official runtime resolve current physical resources')
+    console.log(`Packaged Office plugin activated; seven templates, seven business skills, ${enterprise.length} enterprise skills and the official runtime resolve current physical resources`)
   } finally {
     for (const fiber of fibers.reverse()) await fiber.dispose()
   }
