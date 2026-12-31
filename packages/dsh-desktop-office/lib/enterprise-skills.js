@@ -30,6 +30,10 @@ const audit = {
   script: 'audit.py', requires: [literature]
 }
 const definitions = [consolidate, report, {
+  name: 'enterprise-secretary', displayName: '科研秘书 · 任务书、里程碑验收与会议督办',
+  description: '核对验收缺件、版本、签审、节点期限，或从会议纪要接续上期行动项，生成可回填 Excel。可以说“对照任务书列出还缺什么，告诉我下一步找谁。”',
+  script: 'secretary.py', extraScripts: ['ledger.py'], requires: [literature]
+}, {
   name: 'enterprise-code-review', displayName: '代码审查助手',
   description: '只读审查当前 Git 改动、暂存内容或相对指定基线的变更，定位跨仓字段和空值回归，给出行号及验证建议。可以说“检查当前仓库未提交的改动，列出风险和对应行号。”',
   script: 'review.py'

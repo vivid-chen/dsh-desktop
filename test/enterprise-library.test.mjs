@@ -49,6 +49,17 @@ it('L01 exposes two labeled user and model entries alongside all seven builtins 
   expect(await ctx.skills.list()).toHaveLength(7)
 })
 
+it('S20R only offers project acceptance checks with the trusted ledger and source reader', async () => {
+  const name = 'enterprise-secretary'
+  for (const file of ['sources.py', 'evidence.py']) await fixture('enterprise-literature', file)
+  for (const file of ['secretary.py', 'ledger.py']) await fixture(name, file)
+  registerEnterpriseSkills(ctx, root)
+  expect((await ctx.skills.get(name)).displayName).toContain('科研秘书')
+  await rm(join(root, name, 'scripts/ledger.py'))
+  expect(await ctx.skills.get(name)).toBeUndefined()
+  expect(await ctx.skills.get(consolidate)).toBeTruthy()
+})
+
 it('S17 project requires every local input reader and its slide renderer', async () => {
   for (const file of ['sources.py', 'evidence.py']) await fixture('enterprise-literature', file)
   for (const file of ['report.py', 'analyze.py']) await fixture('enterprise-experiment', file)
