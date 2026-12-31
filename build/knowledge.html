@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'sha256-PksppDXayS8/j8iPdK85KOxetQfzLzgUj/VACIJWKXs='">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; style-src 'unsafe-inline'; script-src 'sha256-HPcKv32wRkJn1YaijSKZdkTIsuSpi6KnXUXcMhq27PU='">
 <title>DSH Desktop</title>
 <style>
 :root { color-scheme:light dark; --paper:#fff; --side:#f6f7f9; --ink:#20232c; --soft:#60697a; --line:#e1e5ec; --accent:#315dc6; --tint:#e6eeff; --alert:#9b5219 }
@@ -40,6 +40,22 @@ svg{width:18px;height:18px;stroke:var(--soft);stroke-width:1.7;fill:none}
 #results>p{margin:10px 0;line-height:1.75}
 #results>p small{display:inline-block;margin-right:12px;font-weight:600;color:var(--accent)}
 #results .markdown{white-space:pre-wrap;font-size:15px;line-height:1.9}
+.review-bar,.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.review-bar{position:sticky;top:0;background:var(--paper);padding:7px 0;border-bottom:1px solid var(--line)}
+.review-bar small{flex:1;min-width:110px}
+#results .primary:enabled{color:white;background:#315dc6}
+#results .primary:hover:enabled{background:#214ba9}
+.actions label{font-size:13px;padding:5px 9px}
+.source-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px;align-items:start}
+.source-grid article{background:var(--side);border:1px solid var(--line);padding:16px;border-radius:11px;min-width:0;overflow-wrap:anywhere}
+.source-grid strong{font-size:16px;color:var(--accent)}
+.source-grid small{display:block;margin:6px 0 12px}
+mark{color:var(--ink);background:var(--tint);border-bottom:2px solid var(--accent)}
+.source-grid .caution{color:var(--alert);font-weight:600}
+.caution + p mark{border-color:var(--alert)}
+.quote{margin-top:9px;padding:6px 8px;flex-wrap:wrap;gap:4px}
+.quote textarea{font:inherit;color:inherit;border:0;padding:5px;background:var(--side);resize:vertical;min-width:min(260px,100%);flex:1;border-radius:6px}
+.quote textarea:focus-visible{outline:2px solid var(--accent)}
 @media(max-width:660px){#workspace{padding-top:4px}main #notice{padding:4px}main{overflow:auto}#results:not(:empty){min-height:110px}}
 .hit{display:block;width:100%;text-align:left;padding:16px 10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .hit strong{display:block;font-size:16px;color:var(--accent);margin-bottom:3px}.hit p{margin-top:9px;line-height:1.7}
@@ -267,7 +283,7 @@ async function request(call,render) {
     if (current !== serial) return
     render(data)
     results.scrollTop = 0
-    results.querySelector('h2,button:enabled')?.focus({preventScroll:true})
+    results.querySelector('textarea,h2,button:enabled')?.focus({preventScroll:true})
   } catch {
     if (current === serial) {
       clearResult()
@@ -277,6 +293,112 @@ async function request(call,render) {
   } finally { if (current === serial) { searching = false; controls() } }
 }
 by('wiki').onclick = () => request(() => api.browseWiki(),directory)
+
+function compareChoices(data) {
+  const boxes = [], indices = new Set()
+  const count = element('small','')
+  count.setAttribute('role','status')
+  const start = button(t('文献对照','Compare sources'),() => {
+    const items = Array.from(indices)
+    compare(data.revision,items,items.map(i => selected.get(data.hits[i].spaceId)), '')
+  })
+  start.className = 'primary'
+  const bar = element('div','')
+  bar.className = 'review-bar'
+  bar.append(count,start)
+  results.append(bar)
+  function update() {
+    const n = indices.size
+    count.textContent = t('选 1 段核对引文，选 2–4 段对照 · 已选 '+n,'Choose 1 to check or 2–4 to compare · '+n+' selected')
+    start.textContent = n === 1 ? t('核对引文','Check quote') : t('文献对照','Compare sources')
+    start.disabled = !n
+    for (const box of boxes) box.disabled = !box.checked && n >= 4
+  }
+  update()
+  return (index,title) => {
+    const box = document.createElement('input')
+    box.type = 'checkbox'
+    box.setAttribute('aria-label',t('对照 ','Compare ')+(index+1)+' · '+title)
+    boxes.push(box)
+    box.onchange = () => {
+      if (box.checked) indices.add(index)
+      else indices.delete(index)
+      update()
+    }
+    const label = element('label',t('加入对照','Compare'))
+    label.prepend(box)
+    return label
+  }
+}
+
+function compare(revision,indices,spaces,quote) {
+  // Only opaque result indices cross the bridge. Never send the draft quote.
+  request(() => indices.length === 1
+    ? api.readSection(revision,indices[0]).then(h => ({ sections: [h] }))
+    : api.compare(revision,indices),({ sections }) => {
+    const back = button(t('重新搜索','Search again'),() => by('submit').click())
+    back.type = 'button'
+    const form = element('form','')
+    form.className = 'quote'
+    form.autocomplete = 'off'
+    const input = document.createElement('textarea')
+    input.rows = 2
+    input.maxLength = 1000
+    input.spellcheck = false
+    input.placeholder = t('粘贴引文，按原文逐字查找（仅在本机比对）','Paste a quote for an exact match on this device')
+    input.setAttribute('aria-label',input.placeholder)
+    input.value = quote
+    const verify = element('button',t('重新核验','Recheck'))
+    verify.className = 'primary'
+    form.append(input,verify,back)
+    form.onsubmit = event => {
+      event.preventDefault()
+      compare(revision,indices,spaces,input.value.trim())
+    }
+    const grid = element('div','')
+    grid.className = 'source-grid'
+    const hint = element('p',t('仅核对已选空间的当前片段。命中不代表观点一致，注意否定词与条件。OCR 文字请回看原页。',
+      'Only selected excerpts are checked. Check negation and conditions in context, and verify OCR against the page image.'))
+    results.append(form,hint,grid)
+    let matched = 0
+    sections.forEach((h,i) => {
+      const card = element('article','')
+      const at = quote ? h.text.indexOf(quote) : -1
+      const title = element('strong','['+(indices[i]+1)+'] '+h.title)
+      const body = element('p','')
+      body.className = 'markdown'
+      let caution = false
+      let badge = t('此段未命中','No match here')
+      if (at >= 0) {
+        matched++
+        let pos = at, end = 0, count = 0
+        while (pos >= 0 && count++ < 20) {
+          body.append(h.text.slice(end,pos),element('mark',quote))
+          end = pos + quote.length
+          const nearby = h.text.slice(Math.max(0,pos-24),end+12)
+          caution ||= /未|不|无|否认|没有|并非|\b(?:not|no|never|without|neither)\b/i.test(nearby)
+          pos = h.text.indexOf(quote,end)
+        }
+        body.append(h.text.slice(end))
+        badge = t('逐字命中','Exact match')
+        if (pos >= 0) badge += t('（仅标前 20 处）',' (first 20 marked)')
+        if (caution) badge += t(' · 附近有否定词，请核对',' · Possible negation nearby, check context')
+      } else body.textContent = h.text
+      const meta = [spaces[i],h.heading,position(h),quote && badge].filter(Boolean)
+      const location = element('small',meta.join(' · '))
+      if (caution) location.className = 'caution'
+      card.append(title,location,body)
+      grid.append(card)
+    })
+    status(quote ? t('命中 '+matched+' / '+sections.length+' 段 · 未命中不代表全文不存在',
+      matched+' / '+sections.length+' matched · Other sections may contain the quote') :
+      t('文献对照 · 已重新读取 '+sections.length+' 段原文','Comparison · '+sections.length+' excerpts refreshed'))
+    input.oninput = () => {
+      grid.replaceChildren()
+      status(t('引文已修改，重新核验将检查访问权限并读取原文。','Quote changed. Recheck access and reload the sources.'))
+    }
+  })
+}
 document.querySelector('form').onsubmit = event => {
   event.preventDefault()
   if (by('submit').disabled) return
@@ -284,6 +406,7 @@ document.querySelector('form').onsubmit = event => {
     status(t('找到 '+data.hits.length+' 条结果',data.hits.length+' results')+(data.degraded ? t(' · 部分资料暂不可用',' · Some sources are unavailable') : ''),data.degraded)
     by('empty').hidden = !!data.hits.length
     by('hint').textContent = t('未找到相关资料，请更换关键词。','No results. Try different keywords.')
+    const choice = data.hits.length && compareChoices(data)
     data.hits.forEach((h,i) => {
       const row = button('',() => openSource(data.revision,i))
       row.className = 'hit'
@@ -292,7 +415,11 @@ document.querySelector('form').onsubmit = event => {
       const links = button(t('文献关系','Document relations'),() =>
         request(() => api.relations(data.revision,i),data => relations(data,h.title)))
       links.setAttribute('aria-label',links.textContent+' · '+h.title)
-      results.append(row,links)
+      const actions = element('div','')
+      actions.className = 'actions'
+      actions.append(links)
+      if (choice) actions.append(choice(i,h.title))
+      results.append(row,actions)
     })
   })
 }

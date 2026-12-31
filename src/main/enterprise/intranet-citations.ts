@@ -1,12 +1,17 @@
 import { createHash } from 'node:crypto'
+import { recheckSource } from './intranet-reader'
 import { checkedSpaceIds, type KnowledgeClient, type KnowledgeResult } from './intranet-knowledge'
 
 interface Evidence { context: string, footer: string }
+interface References {
+  degraded: boolean
+  keys: Pick<KnowledgeResult['hits'][number], 'spaceId' | 'documentId' | 'versionId' | 'ordinal'>[]
+}
 interface Selection {
   ids: string[]
   controller: AbortController
   revision: number
-  pending?: { key: string, tools: Set<string>, evidence: Evidence, timer: NodeJS.Timeout }
+  pending?: { key: string, tools: Set<string>, references: References, timer: NodeJS.Timeout }
 }
 export interface CitationTurn {
   messages: unknown[]
@@ -107,16 +112,20 @@ export function createCitations(knowledge: () => KnowledgeClient | undefined) {
     const revision = ++entry.revision
     forget(entry)
     let evidence: Evidence
-    if (question.continuation && last) {
-      evidence = last.evidence
-    } else {
-      try {
-        const client = knowledge()
-        if (!client) throw new Error()
-        evidence = evidenceFor(await client.search(question.query, entry.ids, 4, signal))
-      } catch {
-        evidence = { context: '', footer: '\n\n> 知识库检索暂不可用，本轮未引用企业资料。' }
-      }
+    let references: References | undefined
+    try {
+      const client = knowledge()
+      if (!client || client.signal.aborted) throw new Error()
+      const result = question.continuation && last
+        ? { degraded: last.references.degraded,
+          hits: await Promise.all(last.references.keys.map(key => recheckSource(client, key, signal))) }
+        : await client.search(question.query, entry.ids, 4, signal)
+      if (client.signal.aborted || !result.hits.every(h => entry.ids.includes(h.spaceId))) throw new Error()
+      evidence = evidenceFor(result)
+      references = { degraded: result.degraded,
+        keys: result.hits.map(({ spaceId, documentId, versionId, ordinal }) => ({ spaceId, documentId, versionId, ordinal })) }
+    } catch {
+      evidence = { context: '', footer: '\n\n> 知识库检索暂不可用，本轮未引用企业资料。' }
     }
     signal.throwIfAborted()
     const enhanced = messages.slice()
@@ -127,12 +136,12 @@ export function createCitations(knowledge: () => KnowledgeClient | undefined) {
       enhanced[question.index] = { ...row, content }
     }
     return { messages: enhanced, signal, footer: evidence.footer, saveTools(ids) {
-      if (signal.aborted || entry.revision !== revision || !ids.length) return
+      if (signal.aborted || entry.revision !== revision || !ids.length || !references) return
       // Reuse only within the same tool chain. Do not persist evidence in session history.
       forget(entry)
       const timer = setTimeout(() => forget(entry), 300000)
       timer.unref()
-      entry.pending = { key: question.key, evidence, tools: new Set(ids), timer }
+      entry.pending = { key: question.key, references, tools: new Set(ids), timer }
     } }
   }
   return { get, set, prepare, clear() { for (const id of selections.keys()) set(id, []) } }

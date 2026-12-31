@@ -24,6 +24,14 @@ export interface CitationScope {
 }
 
 type Key = Pick<KnowledgeHit, 'spaceId' | 'documentId' | 'versionId' | 'ordinal'>
+
+/** Do not replay previously returned text, even within a matching tool chain. */
+export async function recheckSource(client: KnowledgeClient, key: Key, signal: AbortSignal) {
+  const h = await client.readSection(key.spaceId, key.versionId, key.ordinal, signal)
+  check(!signal.aborted && !client.signal.aborted && h.spaceId === key.spaceId && h.documentId === key.documentId
+    && h.versionId === key.versionId && h.ordinal === key.ordinal)
+  return h
+}
 type View =
   | { kind: 'search' | 'article', keys: Key[] }
   | { kind: 'directory', spaceId: string, pages: WikiPage[], page: number, total: number }
@@ -72,7 +80,7 @@ export function createReader(client: KnowledgeClient, scope?: CitationScope) {
     }
     const current = view
     const indexed = args.length === 2 && first === revision
-    if (action === 'readSection') pending?.abort()
+    if (action === 'readSection' || action === 'compare') pending?.abort()
     else reset()
     const operation = pending = new AbortController()
     const signal = AbortSignal.any([operation.signal, client.signal])
@@ -112,6 +120,19 @@ export function createReader(client: KnowledgeClient, scope?: CitationScope) {
         view = { kind: 'directory', spaceId, ...data }
         return { revision, page, total: data.total, pages: data.pages.map(card) }
       }
+      if (action === 'compare') {
+        check(indexed && current?.kind === 'search' && Array.isArray(second)
+          && second.length >= 2 && second.length <= 4 && new Set(second).size === second.length)
+        const keys = Array.from(second, index => {
+          check(Number.isInteger(index) && index >= 0)
+          const key = current.keys[index]
+          check(key && chosen.includes(key.spaceId))
+          return key
+        })
+        const hits = await Promise.all(keys.map(key => recheckSource(client, key, signal)))
+        check(!signal.aborted)
+        return { sections: hits.map(h => ({ ...display(h), text: h.text })) }
+      }
       check(indexed && current && typeof second === 'number' && Number.isInteger(second) && second >= 0)
       if (action === 'openWiki') {
         check(current.kind === 'directory' || current.kind === 'relations')
@@ -135,8 +156,8 @@ export function createReader(client: KnowledgeClient, scope?: CitationScope) {
         return { revision, relations: relations.map(({ type, title }) => ({ type, title })), pages: pages.map(card) }
       }
       check(action === 'readSection')
-      const h = await client.readSection(key.spaceId, key.versionId, key.ordinal, signal)
-      check(!signal.aborted && h.documentId === key.documentId)
+      const h = await recheckSource(client, key, signal)
+      check(!signal.aborted)
       return { ...display(h), text: h.text }
     } catch {
       if (pending === operation) {

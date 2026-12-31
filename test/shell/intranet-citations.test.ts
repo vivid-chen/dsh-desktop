@@ -11,12 +11,26 @@ function setup() {
   const owner = new AbortController()
   const search = vi.fn<KnowledgeClient['search']>(async () => ({ degraded: false, hits: [hit] }))
   const wiki = vi.fn()
-  const citations = createCitations(() => ({ signal: owner.signal, search, listSpaces: vi.fn(), readSection: vi.fn(),
+  const readSection = vi.fn<KnowledgeClient['readSection']>(async () => hit)
+  const citations = createCitations(() => ({ signal: owner.signal, search, listSpaces: vi.fn(), readSection,
     wikiList: wiki, wikiDetail: wiki, relations: wiki }))
   citations.set('session', ['3'])
   const prepare = (messages: unknown[]) => citations.prepare('session', messages, owner.signal)
-  return { search, prepare, citations, wiki }
+  return { search, prepare, citations, wiki, readSection }
 }
+
+it.each(['revoked', 'versionId', 'documentId', 'spaceId', 'ordinal'])('rechecks tool evidence on %s', async change => {
+  const { search, prepare, readSection } = setup()
+  const initial = await prepare([question])
+  initial?.saveTools(['a'])
+  if (change === 'revoked') readSection.mockRejectedValueOnce(Error('private-error'))
+  else readSection.mockResolvedValueOnce({ ...hit, [change]: '111' })
+  const retry = await prepare([question, { role: 'assistant', tool_calls: [{ id: 'a' }] }, { role: 'tool', tool_call_id: 'a' }])
+  expect(readSection).toHaveBeenCalledWith('3', '44', 0, expect.any(AbortSignal))
+  expect(retry?.footer).toContain('暂不可用')
+  expect(JSON.stringify(retry)).not.toMatch(/private-|Guide/)
+  expect(search).toHaveBeenCalledOnce()
+})
 
 it('uses only actual question text and carries bounded evidence only to matching tool continuations', async () => {
   const { prepare, search, wiki } = setup()

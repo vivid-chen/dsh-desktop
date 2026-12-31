@@ -119,6 +119,66 @@ async function select(reader: ReturnType<typeof createReader>) {
   await reader.invoke('choose', ['2'])
 }
 
+async function compareFixture() {
+  const { reader, client, session } = setup()
+  const other = { ...hit, ordinal: 1, text: 'other' }
+  vi.mocked(client.search).mockResolvedValue({ hits: [hit, other], degraded: false })
+  vi.mocked(client.readSection).mockImplementation(async (_s, _v, index) => index ? other : hit)
+  await select(reader)
+  const data = await reader.invoke('search', 'q', ['2'])
+  if (!data || !('revision' in data)) throw new Error('missing revision')
+  const run = () => reader.invoke('compare', data.revision, [1, 0])
+  return { reader, client, session, revision: data.revision, run }
+}
+
+it('compares in user order without identifiers and reauthorizes the whole batch on retry', async () => {
+  const { client, run } = await compareFixture()
+  const result = await run()
+  expect(result).toMatchObject({ sections: [{ text: 'other' }, { text: hit.text }] })
+  expect(JSON.stringify(result)).not.toMatch(/spaceId|versionId|ordinal|documentId/)
+  vi.mocked(client.readSection).mockResolvedValueOnce({ ...hit, ordinal: 1 }).mockRejectedValueOnce(Error('revoked'))
+  await expect(run()).rejects.toThrow('Knowledge unavailable')
+  await expect(run()).rejects.toThrow()
+  expect(client.readSection).toHaveBeenCalledTimes(4)
+})
+
+it('rejects malformed, duplicate, unlisted, obsolete and over-limit batches before reading', async () => {
+  for (const indices of [[1], [1, 1], [0, 2], [0, '1'], [0, 1.5], [-1, 0], [1, 0, 2, 3, 4], ['2', '4'], Array(2)]) {
+    const { reader, client, revision } = await compareFixture()
+    await expect(reader.invoke('compare', revision, indices)).rejects.toThrow()
+    expect(client.readSection).not.toHaveBeenCalled()
+  }
+  const { reader, client, run } = await compareFixture()
+  await reader.invoke('search', 'new', ['2'])
+  await expect(run()).rejects.toThrow()
+  expect(client.readSection).not.toHaveBeenCalled()
+})
+
+it.each(['spaceId', 'documentId', 'versionId', 'ordinal'])('rejects a switched %s in a batch', async key => {
+  const { client, run } = await compareFixture()
+  vi.mocked(client.readSection).mockResolvedValueOnce({ ...hit, ordinal: 1, [key]: '99' })
+  await expect(run()).rejects.toThrow()
+  expect(client.readSection).toHaveBeenCalled()
+})
+
+it.each(['choose', 'close', 'sign-out', 'retry', 'search'])('rejects late comparison after %s', async event => {
+  const { client, reader, session, run } = await compareFixture()
+  let release = () => {}
+  vi.mocked(client.readSection).mockImplementationOnce(() => new Promise(resolve => {
+    release = () => resolve({ ...hit, ordinal: 1 })
+  }))
+  const late = run()
+  if (event === 'close') reader.close()
+  if (event === 'sign-out') session.abort()
+  if (event === 'choose') await reader.invoke('choose', [])
+  if (event === 'search') await reader.invoke('search', 'next', ['2'])
+  if (event === 'retry') await expect(run()).resolves.toHaveProperty('sections')
+  expect(vi.mocked(client.readSection).mock.calls[0]?.[3]?.aborted).toBe(true)
+  release()
+  await expect(late).rejects.toThrow()
+  if (event === 'retry') await expect(run()).resolves.toHaveProperty('sections')
+})
+
 it('accepts only visible, explicitly checked spaces and keeps chat picking separate', async () => {
   const { client, reader, session } = setup()
   await expect(reader.invoke('choose', ['2'])).rejects.toThrow()

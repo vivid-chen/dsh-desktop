@@ -19,6 +19,7 @@ if (process.isMainFrame && /^dsh-desktop:\/\/desktop\/knowledge\.html\?locale=(z
     listSpaces: (page: number) => request('listSpaces', page),
     search: (query: string, ids: string[]) => request('search', query, ids),
     readSection: (revision: number, index: number) => request('readSection', revision, index),
+    compare: (revision: number, indices: number[]) => request('compare', revision, indices),
     reset: () => request('reset')
   })
 }
