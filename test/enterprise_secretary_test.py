@@ -84,6 +84,30 @@ class Secretary(unittest.TestCase):
         ws['D2'] = '甲'
         self.assertIn('冲突', run('冲突', *previous))
 
+    def test_no_automatic_reopening(self):
+        self.run_tool('--meeting', '--out-dir', '会')
+        w = load_workbook('会/登记表.xlsx')
+        ws = w['本次会议']
+        ws.append(['A001','行动项','复测','甲','2026-02-28','已完成','验收单第2页','原会议第1条'])
+        def run(folder, *previous):
+            w.save('行动.xlsx')
+            self.run_tool('--meeting', '行动.xlsx', '--as-of','2026-03-03','--out-dir',folder,*previous)
+            book = load_workbook(folder+'/会议督办.xlsx')
+            return list(book['接续清单'].values)[1:], list(book['督办台账'].values)[1:]
+        original, _ = run('上期')
+        previous = ('--previous','上期/会议督办.xlsx')
+        self.assertEqual(run('未变', *previous)[0], original)
+        for name,state,proof,origin in [('重开','未完成','验收单第2页','新会第2条'),
+                                        ('抹除','已完成','','新会第2条'),('替换','已完成','其他证明','新会第2条'),
+                                        ('删出处','已完成','验收单第2页','')]:
+            with self.subTest(name=name):
+                ws['F2'], ws['G2'], ws['H2'] = state, proof, origin
+                records, checks = run(name, *previous)
+                self.assertEqual(2, len(records))
+                self.assertEqual(original[0], records[0])
+                self.assertEqual((state, proof or None, origin or None), records[1][5:])
+                self.assertEqual(['冲突待核']*2, [row[1] for row in checks])
+
     def test_gaps_and_hidden(self):
         self.t.append([])
         self.t.append(['B','期末'])

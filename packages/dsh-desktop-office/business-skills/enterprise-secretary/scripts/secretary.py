@@ -78,6 +78,8 @@ def follow(old, current, day):
         if earlier and latest:
             a, b = earlier[0][1], latest[0][1]
             conflict |= any(x not in EMPTY and x != y for x,y in zip(a[1:5], b[1:5]))
+            if a[5] == '已完成' and a[6] not in EMPTY:
+                conflict |= a[5:7] != b[5:7] or (a[7] not in EMPTY and b[7] in EMPTY)
         for i, row in ((earlier+latest) if conflict else (latest or earlier)):
             _, kind, task, owner, due, state, proof, where = row
             clock = timing(due, day)
@@ -97,6 +99,8 @@ def follow(old, current, day):
                 if not todo:
                     clock = '完成有据'
             source = '本次会议' if any(r is row for _,r in latest) else '前次行动项'
+            if conflict:
+                clock = '冲突待核'
             yield row, [key,clock,task,owner,due,state,'；'.join(todo) or ('复核凭据' if clock=='完成有据' else '跟进进展'),f'{source}第{i}行']
 
 
