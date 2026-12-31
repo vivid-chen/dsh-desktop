@@ -49,6 +49,19 @@ it('L01 exposes two labeled user and model entries alongside all seven builtins 
   expect(await ctx.skills.list()).toHaveLength(7)
 })
 
+it('S28 keeps office drafting and filing independently available with their required readers', async () => {
+  for (const file of ['sources.py', 'evidence.py']) await fixture('enterprise-literature', file)
+  for (const file of ['secretary.py', 'ledger.py']) await fixture('enterprise-secretary', file)
+  await fixture('enterprise-archive', 'archive.py')
+  await fixture('enterprise-official', 'official.py')
+  registerEnterpriseSkills(ctx, root)
+  expect((await ctx.skills.get('enterprise-archive')).description).toContain('跨文档')
+  expect((await ctx.skills.get('enterprise-official')).description).toContain('公文')
+  await rm(join(root, 'enterprise-secretary/scripts/ledger.py'))
+  expect(await ctx.skills.get('enterprise-archive')).toBeUndefined()
+  expect(await ctx.skills.get('enterprise-official')).toBeTruthy()
+})
+
 it('S25 offers both writing skills only with trusted readers', async () => {
   for (const file of ['sources.py', 'evidence.py']) await fixture('enterprise-literature', file)
   const cases = [['enterprise-tech-report', 'tech.py'], ['enterprise-ip', 'ip.py']]

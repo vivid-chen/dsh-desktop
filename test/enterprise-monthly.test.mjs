@@ -22,7 +22,7 @@ it('L01 M01b D01 E02 loads prepared enterprise skills, checks source parity and 
     await plugin.await()
     const entries = await host.skills.list()
     const enterprise = entries.filter(row => row.name.startsWith('enterprise-'))
-    expect(enterprise).toHaveLength(12)
+    expect(enterprise).toHaveLength(14)
     for (const { name, description } of enterprise) {
       expect(description).toMatch(/可以说“.+”/)
       expect((await host.skills.get(name)).content).toMatch(/只问用法.*最少材料.*不执行/)
@@ -31,7 +31,8 @@ it('L01 M01b D01 E02 loads prepared enterprise skills, checks source parity and 
     for (const name of ['gov-doc-writing', 'meeting-recap', 'work-report-writer', 'research-writer',
       'saas-metrics-coach', 'dataset-health-audit', 'data-viz-gen', 'enterprise-consolidate', 'enterprise-monthly-report',
       'enterprise-code-review', 'enterprise-experiment', 'enterprise-literature', 'enterprise-paper',
-      'enterprise-ocr', 'enterprise-audit', 'enterprise-project', 'enterprise-secretary', 'enterprise-tech-report', 'enterprise-ip']) {
+      'enterprise-ocr', 'enterprise-audit', 'enterprise-project', 'enterprise-secretary', 'enterprise-tech-report', 'enterprise-ip',
+      'enterprise-archive', 'enterprise-official']) {
       expect(entries.some(row => row.name === name)).toBe(true)
     }
     for (const item of entries) expect((await host.skills.get(item.name)).content.trim()).toBeTruthy()
@@ -42,6 +43,7 @@ it('L01 M01b D01 E02 loads prepared enterprise skills, checks source parity and 
       ['enterprise-ocr', 'scan.py'], ['enterprise-audit', 'audit.py'],
       ['enterprise-project', 'project.py'], ['enterprise-project', 'slides.py'],
       ['enterprise-tech-report', 'tech.py'], ['enterprise-ip', 'ip.py'],
+      ['enterprise-archive', 'archive.py'], ['enterprise-official', 'official.py'],
       ['enterprise-secretary', 'secretary.py'], ['enterprise-secretary', 'ledger.py']]) {
       const skill = await host.skills.get(name)
       const root = join(resources, 'business-skills', name)

@@ -29,7 +29,20 @@ const audit = {
   description: '重读本地原件，检查 Word 稿的引句、编号、页段和证据版本，逐段列出修改建议与待核项。可以说“用这些原件和证据表核查这份论文里的引文。”',
   script: 'audit.py', requires: [literature]
 }
+const secretary = {
+  name: 'enterprise-secretary', displayName: '科研秘书 · 任务书、里程碑验收与会议督办',
+  description: '核对验收缺件、版本、签审、节点期限，或从会议纪要接续上期行动项，生成可回填 Excel。可以说“对照任务书列出还缺什么，告诉我下一步找谁。”',
+  script: 'secretary.py', extraScripts: ['ledger.py'], requires: [literature]
+}
 const definitions = [consolidate, report, {
+  name: 'enterprise-archive', displayName: '档案归档材料与跨文档一致性检查',
+  description: '生成归档说明与缺件清单，或跨文档核对项目、软件版本、日期及指标出处。可以说“核对这些报告与清单，列出归档前还要补的材料。”',
+  script: 'archive.py', requires: [secretary]
+}, {
+  name: 'enterprise-official', displayName: '公文起草与核对',
+  description: '起草通知、请示、报告、函并核对已确认事项与附件。可以说“把会议决定写成公文通知，建议和待定事项单列。”',
+  script: 'official.py', requires: [literature]
+}, {
   name: 'enterprise-tech-report', displayName: '科技报告生成助手',
   description: '按单位格式生成研究报告、自测试报告、软件需求设计文档或使用手册，列出证据、缺图和待核项。可以说“用现有测试记录写一份科技报告，缺图的位置先留着。”',
   script: 'tech.py', requires: [literature]
@@ -37,11 +50,7 @@ const definitions = [consolidate, report, {
   name: 'enterprise-ip', displayName: '软件著作权材料与专利技术交底',
   description: '整理软著说明书、核对软件版本，或起草专利技术交底书，分辨设想与已验证效果。可以说“核对这个版本的软著材料，列出还缺哪些证据。”',
   script: 'ip.py', requires: [literature]
-}, {
-  name: 'enterprise-secretary', displayName: '科研秘书 · 任务书、里程碑验收与会议督办',
-  description: '核对验收缺件、版本、签审、节点期限，或从会议纪要接续上期行动项，生成可回填 Excel。可以说“对照任务书列出还缺什么，告诉我下一步找谁。”',
-  script: 'secretary.py', extraScripts: ['ledger.py'], requires: [literature]
-}, {
+}, secretary, {
   name: 'enterprise-code-review', displayName: '代码审查助手',
   description: '只读审查当前 Git 改动、暂存内容或相对指定基线的变更，定位跨仓字段和空值回归，给出行号及验证建议。可以说“检查当前仓库未提交的改动，列出风险和对应行号。”',
   script: 'review.py'
