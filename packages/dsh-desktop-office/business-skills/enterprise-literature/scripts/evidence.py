@@ -51,9 +51,10 @@ def sentences(doc):
             title = next((k for k, pat in HEADINGS.items() if re.fullmatch(pat, label, re.I)), None)
             if title or stop or not parts or not block['loc'].startswith('PDF') or not line or \
                     re.search(r'[。！？.!?]$', parts[-1].strip()) or re.match(r'^[^：:\s]{1,8}[：:]', line) or \
-                    len(parts[-1].strip()) < 5 or parts[-1].strip() in HEADINGS:
+                    not parts[-1].strip() or parts[-1].strip() in HEADINGS:
                 parts.append('参考文献' if stop else title or raw)
             else:
+                require(len(parts[-1]) + len(raw) < 100_000, 'PDF 断行无法可靠识别，请改用核对后的文字稿。')
                 parts[-1] += raw
             if stop:
                 break
@@ -80,7 +81,7 @@ def sentences(doc):
 def eligible(doc):
     first = doc['blocks'][0]['text'].strip()
     start = '\n'.join(b['text'][:400] for b in doc['blocks'][:3])
-    return not (re.search(META, first, re.I) or re.search('题录|仅摘要|书目|未提供全文|无全文', start[:100])
+    return not (re.search(META, first, re.I) or re.search('题录|仅(?:有|提供)?摘要|书目|未提供全文|无全文|abstract only', start[:150], re.I)
                 or re.search(r'题录|仅摘要|书目', Path(doc['path']).stem))
 
 
@@ -89,7 +90,13 @@ def item(doc, fields):
     quote, topic, loc = fields['quote'], fields['topic'], fields['loc']
     require(topic in HEADINGS and fields['path'] == doc['path'] and eligible(doc), '题录或来源不符，请补充全文。')
     require(5 <= len(quote) <= 350 and quote.strip() == quote, '请给出 5 到 350 字的连续原文。')
-    matches = {q for where, q, _ in sentences(doc) if where == loc and quote in q}
+    if '_quotes' not in doc:
+        docs = {}
+        for where, q, _ in sentences(doc):
+            docs.setdefault(where, set()).add(q)
+        doc['_quotes'] = docs
+    originals = doc['_quotes'].get(loc, set())
+    matches = {quote} if quote in originals else {q for q in originals if quote in q}
     require(len(matches) == 1, '所选页段找不到唯一正文原句，请核对位置，保留完整句子和否定词。')
     # Restore the entire sentence before assigning a citation ID, including negation and conditions.
     result = dict(fields, quote=matches.pop(), sha256=doc['sha256'])

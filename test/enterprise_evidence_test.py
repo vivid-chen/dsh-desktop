@@ -92,6 +92,19 @@ class Evidence(unittest.TestCase):
         self.assertEqual(self.verify(BOOK), [])
         self.assertEqual(len(json.loads(Path(BOOK).read_text(encoding='utf8'))['pending']), 6)
 
+    def test_page_context(self):
+        api = self.verify.__globals__
+        doc = dict(path='研究.pdf', sha256='0'*64, blocks=[
+            dict(loc='PDF第1页', text='方法\n采用台架测试。\n结论\n未发现\n加载过程中发生位移上升。'),
+            dict(loc='PDF第2页', text='2 参考文献\n其他文献指出位移上升。')])
+        fields = dict(topic='结论', loc='PDF第1页', path='研究.pdf', quote='加载过程中发生位移上升。')
+        self.assertIn('未发现', api['item'](doc, fields)['quote'])
+        with self.assertRaises(ValueError):
+            api['item'](doc, dict(fields, loc='PDF第2页', quote='位移上升。'))
+        self.run_cli('甲/试验.md')
+        with patch.dict(api, read_source=lambda _: (_ for _ in ()).throw(PermissionError())), self.assertRaises(ValueError):
+            self.verify(BOOK)
+
     def test_select_search_and_escape(self):
         Path('甲/试验.md').write_text(TEXT + '\n结论：位移上升。\n限制 <a> ![x](https://invalid)', encoding='utf8')
         selection = [dict(path='甲/试验.md', loc=f'第{i}行', topic='结论', quote='结论：位移上升。') for i in (4, 6)]
