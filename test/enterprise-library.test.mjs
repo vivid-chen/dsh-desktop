@@ -49,6 +49,19 @@ it('L01 exposes two labeled user and model entries alongside all seven builtins 
   expect(await ctx.skills.list()).toHaveLength(7)
 })
 
+it('R03 removes paper when an evidence dependency goes missing, retaining independent skills', async () => {
+  for (const name of ['report', 'analyze']) await fixture('enterprise-experiment', name + '.py')
+  for (const name of ['sources', 'evidence']) await fixture('enterprise-literature', name + '.py')
+  await fixture('enterprise-paper', 'paper.py')
+  registerEnterpriseSkills(ctx, root)
+  expect(await ctx.skills.get('enterprise-literature')).toMatchObject({ displayName: '论文阅读与文献对比' })
+  expect(await ctx.skills.get('enterprise-paper')).toMatchObject({ displayName: '科研论文写作助手' })
+  await rm(join(root, 'enterprise-literature/scripts/sources.py'))
+  expect(await ctx.skills.get('enterprise-paper')).toBeUndefined()
+  expect(await ctx.skills.get('enterprise-literature')).toBeUndefined()
+  expect(await ctx.skills.list()).toHaveLength(10)
+})
+
 it('E02 loads experiment analysis only with both installation scripts', async () => {
   const name = 'enterprise-experiment'
   await fixture(name, 'report.py')

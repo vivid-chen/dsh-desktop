@@ -24,13 +24,14 @@ it('L01 M01b D01 E02 loads prepared enterprise skills, checks source parity and 
     expect(new Set(entries.map(row => row.name)).size).toBe(entries.length)
     for (const name of ['gov-doc-writing', 'meeting-recap', 'work-report-writer', 'research-writer',
       'saas-metrics-coach', 'dataset-health-audit', 'data-viz-gen', 'enterprise-consolidate', 'enterprise-monthly-report',
-      'enterprise-code-review', 'enterprise-experiment']) {
+      'enterprise-code-review', 'enterprise-experiment', 'enterprise-literature', 'enterprise-paper']) {
       expect(entries.some(row => row.name === name)).toBe(true)
     }
     for (const item of entries) expect((await host.skills.get(item.name)).content.trim()).toBeTruthy()
     const scripts = []
     for (const [name, file] of [['enterprise-consolidate', 'consolidate.py'], ['enterprise-monthly-report', 'monthly.py'],
-      ['enterprise-code-review', 'review.py'], ['enterprise-experiment', 'analyze.py'], ['enterprise-experiment', 'report.py']]) {
+      ['enterprise-code-review', 'review.py'], ['enterprise-experiment', 'analyze.py'], ['enterprise-experiment', 'report.py'],
+      ['enterprise-literature', 'sources.py'], ['enterprise-literature', 'evidence.py'], ['enterprise-paper', 'paper.py']]) {
       const skill = await host.skills.get(name)
       const root = join(resources, 'business-skills', name)
       expect(skill.resourceBase.path).toBe(root)

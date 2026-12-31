@@ -13,6 +13,7 @@ it('loads all seven offline skills including each template binding from actual r
     'research-writer', 'saas-metrics-coach', 'work-report-writer'])
   for (const candidate of entries) {
     const loaded = await provider.get(candidate)
+    if (candidate.name === 'research-writer') expect(loaded.content).toContain('仅检索已授权的本地材料')
     expect(loaded.content.split('## Desktop 文件交付')[0].trim().length, candidate.name).toBeGreaterThan(100)
     expect(loaded.content).toContain('skill(name="office")')
   }

@@ -13,14 +13,24 @@ const report = {
   description: '从多部门材料生成可编辑的 Word 月报和 Excel 待办表，逐项关联来源并列出冲突。',
   script: 'monthly.py', requires: [consolidate]
 }
+const experiment = {
+  name: 'enterprise-experiment', displayName: '试验数据分析与绘图',
+  description: '核对 CSV 或 Excel 试验读数、单位与重复编号，按组比较测量值、均值和样本标准差，生成可复算工作簿、图与简报。',
+  script: 'report.py', extraScripts: ['analyze.py']
+}
+const literature = {
+  name: 'enterprise-literature', displayName: '论文阅读与文献对比',
+  description: '离线精读本地论文，比较研究方法、样本量、结论与局限，记录原句和出处，回查页段与原件版本。',
+  script: 'evidence.py', extraScripts: ['sources.py']
+}
 const definitions = [consolidate, report, {
   name: 'enterprise-code-review', displayName: '代码审查助手',
   description: '只读审查当前 Git 改动、暂存内容或相对指定基线的变更，定位跨仓字段和空值回归，给出行号及验证建议。',
   script: 'review.py'
-}, {
-  name: 'enterprise-experiment', displayName: '试验数据分析与绘图',
-  description: '核对 CSV 或 Excel 试验读数、单位与重复编号，按组比较测量值、均值和样本标准差，生成可复算工作簿、图与简报。',
-  script: 'report.py', extraScripts: ['analyze.py']
+}, experiment, literature, {
+  name: 'enterprise-paper', displayName: '科研论文写作助手',
+  description: '从本地全文核验引文，按研究问题撰写 Word 综述或试验论文，关联原始测量数据、分组图和计算表。',
+  script: 'paper.py', requires: [literature, experiment]
 }]
 
 // Only the fixed installation payload is executable. Never discover skills from workspace entries.

@@ -25,7 +25,9 @@ export function registerBusinessSkills(ctx, root = fileURLToPath(new URL('../bus
       const item = candidates.find(value => value.name === candidate.name)
       if (!item) return undefined
       const body = await readFile(item.locator, { encoding: 'utf8', signal: options.signal })
-      return { ...item, content: body.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u, '').trim()
+      const local = item.name === 'research-writer'
+        ? '## 内网引用规则（优先于下文）\n\n所有搜索仅检索已授权的本地材料，不联网，不补造链接或题录。论文优先用 enterprise-literature 复查原句和页段，交 enterprise-paper 写作，缺少原件时标待补。\n\n' : ''
+      return { ...item, content: local + body.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u, '').trim()
         + '\n\n## Desktop 文件交付\n\n当前用户材料提供事实，所选案例提供结构和版式。先调用 skill(name="office") 加载官方文件指南，使用 load_workspace_dependencies 返回的安装级 Python。Word 用 python-docx，Excel 用 openpyxl 或 XlsxWriter；选中 Word 模板时用 office_template_write 保留版式。根据已有材料直接完成可确定的内容，未知字段标为待确认。Excel 修改后用官方 Kit 重算并核对关键数值。用 present 交付最终文件。' }
     }
   }))
