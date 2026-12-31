@@ -137,6 +137,10 @@ def illustration(doc, name, allowed, width):
     return True
 
 
+def missing(text):
+    return not text or re.search(r'待补|待填|待核|待定|未提供|不详|<<|××|^(?:无|暂无|未知|[-—…?？]+|n/?a|tbd|null)$', text, re.I)
+
+
 def build_document(data, manifest_dir, allowed, pending):
     check(isinstance(data, dict) and data.get('report_type') in KINDS, '请先选择研究、自测试、需求设计或使用手册类型。')
     kind = KINDS[data['report_type']]
@@ -144,7 +148,7 @@ def build_document(data, manifest_dir, allowed, pending):
     check(not meta['report_id'] or re.fullmatch('[0-9]{4}', meta['report_id']), '项目编号应为四位数字。')
     meta['关键词'] = '、'.join(plain(x, 40) for x in items(data.get('keywords', []), 15))
     for k, value in meta.items():
-        if not value or re.search('待填|待核|<<|××', value):
+        if missing(value):
             pending.append('补核' + META.get(k, k))
             meta[k] = value or '待核'
     doc = Document()
@@ -228,13 +232,15 @@ def build_document(data, manifest_dir, allowed, pending):
         title = plain(part['title'], 150)
         check(title)
         doc.add_heading('.'.join(map(str, numbers[:level])) + '  ' + title, level)
-        if not any(part.get(k) for k in ('paragraphs', 'bullets', 'figures', 'tables')):
+        paragraphs = [plain(v, 5000) for v in items(part.get('paragraphs', []))]
+        bullets = [plain(v, 1000) for v in items(part.get('bullets', []))]
+        if not any(not missing(v) for v in paragraphs + bullets):
             doc.add_paragraph('待核补正文')
             pending.append('补第 ' + str(numbers[0]) + ' 章正文')
-        for value in items(part.get('paragraphs', [])):
-            doc.add_paragraph(plain(value, 5000)).paragraph_format.first_line_indent = Pt(24)
-        for value in items(part.get('bullets', [])):
-            doc.add_paragraph(plain(value, 1000), style='List Bullet')
+        for value in filter(None, paragraphs):
+            doc.add_paragraph(value).paragraph_format.first_line_indent = Pt(24)
+        for value in filter(None, bullets):
+            doc.add_paragraph(value, style='List Bullet')
         for figure in items(part.get('figures', []), 20):
             name = manifest_dir / plain(figure.get('path', ''))
             number = counts['图']+1
@@ -260,10 +266,14 @@ def build_document(data, manifest_dir, allowed, pending):
     for n, e in enumerate(items(data.get('evidence', [])), 1):
         row = [plain(v) for v in [e.get('claim') or e.get('title', ''), e.get('type', ''),
                                  e.get('source') or e.get('path', ''), e.get('status', '')]]
-        if not all(row) or '待' in row[-1]:
-            pending.append(f'补核证据 {n} 的结论、类型、来源或状态')
-        if not row[2]:
+        source_only = re.search(r'源代?码|代码|静态|source|code', row[1], re.I)
+        promotion = source_only and re.search(r'验收|运行|实测|测试通过|上线|accept', row[-1], re.I)
+        if any(missing(v) for v in row) or promotion:
             row[-1] = '待核'
+        if '待' in row[-1]:
+            pending.append(f'补核证据 {n} 的结论、类型、来源或状态')
+        if promotion:
+            pending.append(f'证据 {n} 仅有代码依据，请另附实测或验收记录')
         rows.append([str(n)] + row)
     if len(rows) > 1:
         caption('表', '结论与证据对应关系')

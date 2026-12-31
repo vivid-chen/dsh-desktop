@@ -59,6 +59,23 @@ class Tech(unittest.TestCase):
             self.data['sections'] = value
             self.assertFalse(self.render(str(n), fail=True).exists())
 
+    def test_empty_prose_and_unproven_status(self):
+        self.data['sections'] = [dict(level=1, title='目标', paragraphs=['   '], bullets=['\t'])]
+        self.data['evidence'] = [
+            dict(claim='演练', type=t, source=s, status='已验收')
+            for t, s in [('源码', '待补'), ('源代码', '功能甲第 3 行'), ('验收', '<<待填写>>'),
+                         ('验收', '验收单第 3 页')]]
+        root = self.render('待核')
+        doc = Document(root / '科技报告.docx')
+        notes = (root / '待核清单.md').read_text('utf8')
+        for i in (1, 2, 3):
+            with self.subTest(i=i):
+                self.assertEqual(doc.tables[-1].cell(i, 4).text, '待核')
+                self.assertIn(f'补核证据 {i}', notes)
+        self.assertEqual(doc.tables[-1].cell(4, 4).text, '已验收')
+        self.assertIn('补第 1 章正文', notes)
+        self.assertIn('待核补正文', doc._element.xml)
+
     def test_evidence_not_a_grant(self):
         self.data['evidence'] = [dict(claim='功能演示', type='源码', status='已验收'),
                                  dict(claim='测试记录', source='样本甲第 3 页', type='测试', status='人工复核待办')]
