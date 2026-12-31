@@ -2,6 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-llm-pi-ai'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
+import { installActivityRoutes } from './intranet-activity'
 import type { createIntranetRoutes } from './intranet-model-route'
 import type { Entry } from '@deepseek-ai/cordis-plugin-loader'
 import type { PluginActivation } from '../shared/plugin-startup-failure'
@@ -148,6 +149,7 @@ export async function installEnterpriseModels(ctx: Context, routes: ReturnType<t
     inject: ['llm', 'piAiProviders', 'agentDefaultModel'],
     apply(scope: Context) {
       if (Reflect.get(scope.agentDefaultModel, 'desktopSessionOnlyVersion') !== 1) return
+      installActivityRoutes(scope, routes.activityProvider)
       scope.on('llm-pi-ai/request-headers', (request, _headers, next) => {
         const headers = next()
         routes.authorize(request, headers)

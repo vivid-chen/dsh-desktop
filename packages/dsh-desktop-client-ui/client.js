@@ -206,6 +206,255 @@ window.__ModuleLoader__.load({
       }
     }
 
+    const ACTIVITY_NS = 'desktopActivity'
+    const activityMessages = {
+      zh: {
+        name: '本机企业活动', week: '本周', sessions: '会话', count: '{n} 个会话', expand: '展开全年', collapse: '收起',
+        year: '年份', annual: '全年 {n} 个会话', active: '活跃 {n} 天', streak: '连续 {n} 天', longest: '最长 {n} 天', low: '少', high: '多',
+        partial: '仅显示可读取的记录', unknown: '未知', missing: '无记录', future: '尚未到来', incomplete: '用量不完整',
+        retry: '重试', failed: '未能读取本机活动', loading: '正在读取本机活动…', empty: '暂无企业会话',
+        months: '1月 2月 3月 4月 5月 6月 7月 8月 9月 10月 11月 12月', weekdays: '周一 周二 周三 周四 周五 周六 周日',
+        scope: '仅统计本机当前授权下的企业会话', today: '今天'
+      },
+      en: {
+        name: 'Local enterprise activity', week: 'This week', sessions: 'Chats', count: '{n} chats', expand: 'Show year', collapse: 'Collapse',
+        year: 'Year', annual: '{n} chats this year', active: '{n} active days', streak: 'Streak {n}d', longest: 'Best {n}d', low: 'Less', high: 'More',
+        partial: 'Some records unavailable', unknown: 'Unknown', missing: 'No activity', future: 'Future', incomplete: 'Incomplete usage',
+        retry: 'Retry', failed: 'Could not read local activity', loading: 'Reading local activity…', empty: 'No enterprise chats yet',
+        months: 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec', weekdays: 'Mon Tue Wed Thu Fri Sat Sun',
+        scope: 'Only chats on this device under your current enterprise authorization', today: 'Today'
+      }
+    }
+
+    async function fetchActivity(signal) {
+      const response = await fetch('/api/desktop/activity', { signal, cache: 'no-store', credentials: 'same-origin', redirect: 'error' })
+      if ([401, 403, 404].includes(response.status)) return null
+      if (!response.ok) throw new Error('Activity unavailable')
+      const data = await response.json()
+      if (!data?.available) return null
+      if (!Number.isSafeInteger(data.weeklySessions) || !Array.isArray(data.days) || !Array.isArray(data.years) ||
+          !data.years.every(row => Number.isInteger(row?.year) && Number.isSafeInteger(row.sessions)) ||
+          !data.days.every(row => typeof row?.key === 'string' && Number.isSafeInteger(row.sessions) &&
+            (row.tokens === null || Number.isSafeInteger(row.tokens)))) throw new Error('Invalid activity')
+      return data
+    }
+
+    function useActivity() {
+      const [state, setState] = React.useState(null)
+      const [retry, setRetry] = React.useState(0)
+      React.useEffect(() => {
+        let controller, timer, midnight, loading, lastRead = 0
+        function cancel() {
+          controller?.abort()
+          clearTimeout(timer)
+          clearTimeout(loading)
+        }
+        async function load(attempt = 0) {
+          cancel()
+          lastRead = Date.now()
+          controller = new AbortController()
+          const { signal } = controller
+          loading = setTimeout(() => setState('loading'), 500)
+          try {
+            const data = await fetchActivity(signal)
+            if (signal.aborted) return
+            setState(data)
+            // Login can finish before the model catalog has registered the new grant.
+            if (!data && attempt < 3) timer = setTimeout(() => load(attempt + 1), [400, 1500, 5000][attempt])
+          } catch {
+            if (!signal.aborted) setState('failed')
+          } finally {
+            if (!signal.aborted) clearTimeout(loading)
+          }
+        }
+        const reset = () => { setState(null); void load() }
+        const off = window.dshDesktop.onIntranetChange(reset)
+        const focus = () => { if (Date.now() - lastRead > 60000) reset() }
+        function schedule() {
+          const next = new Date()
+          next.setHours(24, 0, 0, 0)
+          midnight = setTimeout(() => { reset(); schedule() }, next.getTime() - Date.now() + 50)
+        }
+        window.addEventListener('focus', focus)
+        schedule()
+        reset()
+        return () => { cancel(); clearTimeout(midnight); window.removeEventListener('focus', focus); off() }
+      }, [retry])
+      return [state, () => setRetry(n => n + 1)]
+    }
+
+    // Construct the local calendar by day number, independent of DST and UTC offsets.
+    function calendar(data, year, metric, today, t) {
+      const months = t('months').split(' ')
+      const weekdays = t('weekdays').split(' ')
+      const byDay = new Map(data.days.map(row => [row.key, row]))
+      const date = new Date(Date.UTC(year, 0, 1))
+      const offset = (date.getUTCDay() + 6) % 7
+      const days = []
+      let active = 0, streak = 0, longest = 0, peak = 0
+      while (date.getUTCFullYear() === year) {
+        const key = date.toISOString().slice(0, 10)
+        const row = byDay.get(key)
+        const future = key > today
+        const value = metric === 'tokens' && row?.incomplete ? null : row?.[metric]
+        if (!future) {
+          if (row?.sessions) active++
+          streak = row?.sessions ? streak + 1 : 0
+          longest = Math.max(longest, streak)
+          peak = Math.max(peak, value ?? 0)
+        }
+        const tokens = row?.tokens == null ? t('unknown') : row.tokens.toLocaleString()
+        const detail = future ? t('future') : !row ? t('missing') :
+          t('count', { n: row.sessions }) + ' · ' + tokens + ' Token' + (row.incomplete ? ' · ' + t('incomplete') : '')
+        days.push({ key, value, future, label: key + ' · ' + detail, month: date.getUTCDate() === 1 ? months[date.getUTCMonth()] : '' })
+        date.setUTCDate(date.getUTCDate() + 1)
+      }
+      return { offset, weekdays, days, active, streak, longest, peak }
+    }
+
+    const activityElement = React.createElement
+    function YearGrid({ data, year, metric, today, t }) {
+      const h = activityElement
+      const [detail, setDetail] = React.useState('')
+      const viewport = React.useRef(null)
+      React.useLayoutEffect(() => {
+        const scroller = viewport.current
+        const current = scroller.querySelector('[aria-current="date"]')
+        if (!current) return
+        const locate = () => {
+          const target = scroller.querySelector('[data-day]:focus') ?? current
+          scroller.scrollLeft = target.offsetLeft - scroller.clientWidth * 0.75
+        }
+        locate()
+        if (typeof ResizeObserver !== 'function') return
+        const observer = new ResizeObserver(locate)
+        observer.observe(scroller)
+        return () => observer.disconnect()
+      }, [today])
+      const grid = React.useMemo(() => {
+        const { offset, weekdays, days, active, streak, longest, peak } = calendar(data, year, metric, today, t)
+        const annual = data.years.find(row => row.year === year)?.sessions ?? 0
+        const last = days.findLastIndex(day => !day.future)
+        const columns = Math.ceil((days.length + offset) / 7)
+        const navigation = (event, i) => {
+          const target = { ArrowLeft: i - 7, ArrowRight: i + 7, ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: last }[event.key]
+          if (target === undefined) return
+          event.preventDefault()
+          const current = event.currentTarget
+          const next = current.parentElement.querySelector('[data-day="' + days[Math.max(0, Math.min(target, last))].key + '"]')
+          current.tabIndex = -1
+          next.tabIndex = 0
+          next.focus()
+          if (next.offsetLeft < viewport.current.scrollLeft + 32) viewport.current.scrollLeft = next.offsetLeft - 36
+        }
+        const cells = days.map(({ key, value, future, label, month }, i) => {
+          const column = 2 + Math.floor((offset + i) / 7)
+          const level = future ? 'future' : value === null ? 'unknown' : value === undefined ? 'none' :
+            value === 0 ? 0 : Math.ceil(4 * Math.sqrt(value / peak))
+          return h(React.Fragment, { key },
+            month && h('span', { style: { gridColumn: column, gridRow: 1 } }, month),
+            h('button', { type: 'button', 'data-day': key, 'data-level': level, 'aria-label': label, disabled: future,
+              'aria-current': key === today ? 'date' : undefined, title: label, tabIndex: i === last ? 0 : -1,
+              style: { gridColumn: column, gridRow: 2 + ((offset + i) % 7) },
+              onKeyDown: event => navigation(event, i), onMouseEnter: () => setDetail(label),
+              onFocus: event => {
+                const previous = event.currentTarget.parentElement.querySelector('[tabindex="0"]')
+                if (previous) previous.tabIndex = -1
+                event.currentTarget.tabIndex = 0
+                setDetail(label)
+              },
+              onBlur: () => setDetail(''), onMouseLeave: () => {
+                setDetail(viewport.current?.querySelector('[data-day]:focus')?.getAttribute('aria-label') ?? '')
+              } }))
+        })
+        return {
+          chart: h('div', { className: 'dsh-activity-scroll', ref: viewport },
+            h('div', { className: 'dsh-activity-grid', style: { gridTemplateColumns: '28px repeat(' + columns + ', minmax(0,1fr))' } },
+              weekdays.map((day, i) => i % 3 === 0 && h('span', { key: day, className: 'dsh-activity-weekday', style: { gridColumn: 1, gridRow: i + 2 } }, day)), cells)),
+          stats: [t('annual', { n: annual.toLocaleString() }), t('active', { n: active }), t('streak', { n: streak }), t('longest', { n: longest })].join(' · ')
+        }
+      }, [data, year, metric, today, t])
+      return h(React.Fragment, null, grid.chart,
+        h('div', { className: 'dsh-activity-bar' }, h('span', null, detail || grid.stats),
+          h('span', { className: 'dsh-activity-legend' }, t('low'), [0, 1, 2, 3, 4].map(level =>
+            h('i', { key: level, 'data-level': level })), t('high'))))
+    }
+
+    const activityPreference = 'dsh.desktop.activity.expanded'
+    function ActivityPanel({ t }) {
+      const h = activityElement
+      const [data, retry] = useActivity()
+      const [expanded, setExpanded] = React.useState(() => {
+        try { return localStorage.getItem(activityPreference) === '1' } catch { return false }
+      })
+      const [year, setYear] = React.useState(null)
+      const [mode, setMode] = React.useState('sessions')
+      if (!data) return null
+      if (typeof data === 'string') return h('div', { className: 'dsh-activity', role: 'status' }, t(data),
+        data === 'failed' && h('button', { type: 'button', onClick: retry }, t('retry')))
+      const now = new Date()
+      const current = now.getFullYear()
+      const today = new Date(Date.UTC(current, now.getMonth(), now.getDate())).toISOString().slice(0, 10)
+      const years = [...new Set([current, ...data.years.map(row => row.year)])]
+      const selected = years.includes(year) ? year : current
+      const canSwitch = data.days.some(row => row.key.startsWith(selected + '-') && row.tokens !== null && !row.incomplete)
+      const metric = canSwitch ? mode : 'sessions'
+      function toggle() {
+        setExpanded(!expanded)
+        try { localStorage.setItem(activityPreference, expanded ? '0' : '1') } catch { /* Keep the in-memory preference. */ }
+      }
+      return h('section', { className: 'dsh-activity', 'aria-label': t('name') },
+        h('div', { className: 'dsh-activity-bar' },
+          h('button', { type: 'button', onClick: toggle, 'aria-expanded': expanded, title: t('scope') },
+            h('strong', null, t('week')), ' · ', data.days.length ? t('count', { n: data.weeklySessions }) : t('empty'),
+            h('span', { className: 'dsh-activity-toggle' }, t(expanded ? 'collapse' : 'expand'), expanded ? ' ⌃' : ' ⌄')),
+          expanded && h('div', { className: 'dsh-activity-controls' },
+            canSwitch && ['sessions', 'tokens'].map(value => h('button', { key: value, type: 'button', 'data-metric': value,
+              'aria-pressed': value === metric, onClick: () => setMode(value) }, value === 'sessions' ? t('sessions') : 'Token')),
+            h('select', { value: selected, 'aria-label': t('year'), onChange: event => setYear(Number(event.target.value)) },
+              years.map(y => h('option', { key: y, value: y }, y))))),
+        expanded && h(YearGrid, { key: selected + metric, data, year: selected, metric, today, t }),
+        data.partial && h('small', { role: 'status' }, t('partial')))
+    }
+
+    function ActivityFrame({ hero, children, t }) {
+      return activityElement(React.Fragment, null, children, hero && activityElement(ActivityPanel, { t }))
+    }
+
+    const activityStyle = `
+      .dsh-activity { flex:none; width:min(100% - 32px, var(--dsh-chat-content-width, 740px)); max-height:40%; overflow:auto;
+        align-self:center; margin:0 auto 16px; padding:2px; box-sizing:border-box; font:inherit; font-size:12px; line-height:1.5;
+        color:var(--dsw-alias-label-secondary); font-variant-numeric:tabular-nums; -webkit-app-region:no-drag; }
+      .dsh-activity button,.dsh-activity select { font:inherit; color:inherit; background:transparent; cursor:pointer;
+        border:none; border-radius:6px; padding:4px 7px; }
+      .dsh-activity button:not([data-day]):hover,.dsh-activity button[aria-pressed=true] { color:var(--dsw-alias-label-primary); background:var(--dsw-alias-interactive-bg-hover); }
+      .dsh-activity select { color:var(--dsw-alias-label-primary); background:var(--dsw-alias-bg-base); }
+      .dsh-activity :focus-visible { outline:2px solid var(--dsw-alias-state-business-primary); outline-offset:0; }
+      .dsh-activity-bar,.dsh-activity-controls,.dsh-activity-legend { display:flex; align-items:center; gap:4px; }
+      .dsh-activity-bar { justify-content:space-between; flex-wrap:wrap; }
+      .dsh-activity-bar [aria-expanded=false] { margin:auto; }
+      .dsh-activity-toggle { margin-left:12px; color:var(--dsw-alias-state-business-primary); }
+      .dsh-activity-scroll { position:relative; overflow-x:auto; padding:6px 3px 9px; }
+      .dsh-activity-grid { display:grid; min-width:602px; gap:3px; align-items:center; color:var(--dsw-alias-label-secondary); font-size:11px; }
+      .dsh-activity-weekday { position:sticky; left:-3px; z-index:1; background:var(--dsw-alias-bg-base); text-align:center; }
+      .dsh-activity-grid::before { content:""; grid-area:1/1/9/2; position:sticky; left:-3px; z-index:1;
+        align-self:stretch; background:var(--dsw-alias-bg-base); }
+      .dsh-activity-grid span { white-space:nowrap; line-height:1; }
+      .dsh-activity-grid button,.dsh-activity-legend i { box-sizing:border-box; padding:0; aspect-ratio:1; width:100%; border-radius:2px;
+        background:color-mix(in srgb,var(--dsw-alias-state-business-primary) var(--activity-strength,0%), var(--dsw-alias-interactive-bg-hover)); }
+      .dsh-activity-legend i { width:10px; }
+      .dsh-activity [data-level="1"] { --activity-strength:24%; }
+      .dsh-activity [data-level="2"] { --activity-strength:48%; }
+      .dsh-activity [data-level="3"] { --activity-strength:73%; }
+      .dsh-activity [data-level="4"] { --activity-strength:100%; }
+      .dsh-activity [data-level="future"] { background:transparent; box-shadow:inset 0 0 0 1px var(--dsw-alias-border-subtle); cursor:default; }
+      .dsh-activity [data-level="unknown"] { background:repeating-linear-gradient(135deg,transparent 0 2px,var(--dsw-alias-label-tertiary) 2px 3px); }
+      .dsh-activity [data-day][data-level="0"] { box-shadow:inset 0 0 0 1px var(--dsw-alias-label-tertiary); }
+      .dsh-activity [aria-current=date],.dsh-activity [data-day]:enabled:hover { outline:1px solid var(--dsw-alias-state-business-primary); outline-offset:1px; }
+      .dsh-activity [data-day]:focus-visible { outline:2px solid var(--dsw-alias-label-primary); outline-offset:1px; }
+      @media (max-height:480px) { .dsh-activity { margin-bottom:4px; } }
+    `
+
     const ENTERPRISE_NS = 'dsh-desktop-enterprise-entry'
     function SessionKnowledge({ session, t }) {
       const bridge = window.dshDesktop
@@ -747,6 +996,13 @@ window.__ModuleLoader__.load({
       const enterpriseText = ctx.locale.bind(ENTERPRISE_NS)
       applyRepair(ctx, enterpriseText)
       const bridge = window.dshDesktop
+      if (typeof bridge?.getIntranetLabel === 'function' && typeof bridge.onIntranetChange === 'function') {
+        ctx.effect(() => ctx.locale.register(ACTIVITY_NS, activityMessages))
+        const t = ctx.locale.bind(ACTIVITY_NS)
+        ctx.slots.inject('conversation.hero.frame', () => ctx.slots.register({
+          name: 'conversation.hero.frame', id: 'desktop-activity', locale: ACTIVITY_NS, inject: () => ({ t })
+        }, ActivityFrame))
+      }
       if (typeof bridge?.getKnowledgeCount === 'function' && typeof bridge.onIntranetChange === 'function' &&
           typeof bridge.openSessionKnowledge === 'function') {
         ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
@@ -771,7 +1027,7 @@ window.__ModuleLoader__.load({
         if (document.getElementById(id)) return
         const style = document.createElement('style')
         style.id = id
-        style.textContent = `${templateControlsCss}
+        style.textContent = `${templateControlsCss}${activityStyle}
           .dsh-plugin-failure { position:fixed; z-index:1000; top:48px; right:16px; max-width:min(720px,calc(100vw - 32px)); max-height:32vh; overflow:auto; border-radius:10px; background:var(--dsw-alias-bg-layer-2); color:var(--dsw-alias-label-primary); box-shadow:0 4px 16px color-mix(in srgb,currentColor 18%,transparent); pointer-events:auto; -webkit-app-region:no-drag; }
           #dsh-desktop-plugin-skip-retry { top:auto; bottom:16px; }
           .dsh-plugin-failure-row { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:10px 14px; overflow-wrap:anywhere; }
