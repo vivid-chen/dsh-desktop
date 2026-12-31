@@ -93,6 +93,10 @@
   },
   "wheels": [
     {
+      "url": "https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl",
+      "sha256": "50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7"
+    },
+    {
       "url": "https://files.pythonhosted.org/packages/ec/57/56b9bcc3c9c6a792fcbaf139543cee77261f3651ca9da0c93f5c1221264b/python_dateutil-2.9.0.post0-py2.py3-none-any.whl",
       "sha256": "a8b2bc7bffae282281c8140a97d3aa9c14da0b136dfe83f850eea9a5f7470427"
     },
@@ -130,6 +134,7 @@
     }
   ],
   "pythonPackages": {
+    "pypdf": "7.4.2",
     "numpy": "2.3.5",
     "pandas": "3.0.1",
     "python-dateutil": "2.9.0.post0",

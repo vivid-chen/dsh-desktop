@@ -21,6 +21,12 @@ for name, version in manifest['pythonPackages'].items():
 assert numpy.arange(4).sum() == 6
 assert pandas.DataFrame({'n': [1, 2]}).n.sum() == 3
 root.mkdir(parents=True, exist_ok=True)
+if 'pypdf' in manifest['pythonPackages']:
+    import pypdf
+    assert pypdf.__version__ == manifest['pythonPackages']['pypdf']
+    dist = importlib.metadata.distribution('pypdf')
+    assert dist.metadata['License-Expression'] == 'BSD-3-Clause'
+    assert any(p.as_posix().endswith('/licenses/LICENSE') and p.locate().is_file() for p in dist.files)
 doc = Document()
 doc.add_heading('Office runtime smoke', 0)
 doc.add_paragraph('Bundled Python authoring')
