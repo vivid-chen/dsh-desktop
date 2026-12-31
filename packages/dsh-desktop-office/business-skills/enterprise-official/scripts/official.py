@@ -21,6 +21,19 @@ UNCERTAIN = re.compile(r'待定|待确认|待核|待补|待填|待审|暂缓|待
                        r'(?:没有|无|缺少)(?:明确|具体|可查|有效)?(?:依据|出处|来源|记录|证据)|'
                        r'<<|××|[?？]|^(?:无|暂无|未知|不详|空|[-—…]+|TBD|N/?A)$', re.I)
 SOURCE = runpy.run_path(str(Path(__file__).resolve().parents[2]/'enterprise-literature/scripts/sources.py'))
+NOT_FINAL = re.compile(
+    r'(?:未|不|没有|并非|拒绝).{0,12}(?:批准|获批|同意|采纳|通过|核准|审定|授权|认可|执行|实施|决定)|'
+    r'(?:审议|审批|审核|审查|会签|报批|核准|复核|报审|签批)(?:中|阶段|期间|流程中)|'
+    r'(?:待|需|须|先|若|如|等|尚|再|正在|依赖|取决于).{0,15}(?:报批|批准|获批|审批|报审|审核|审查|核准|通过|同意|授权|确认|会签)|'
+    r'(?:报批|呈批|批准|获批|审批|审核|会签|核准|签批|同意|通过|授权|确认)(?:完成|通过|同意)?[，,、]?(?:后|方可|才能|再行|再执行)|'
+    r'(?:未|待|无|没有|缺|暂不)(?:填写|标注|登记|注明|录入|提供|查到|给出|列出|明确|附|填|补录|留存|写明|说明|标明|记录|确定)|'
+    r'(?:出处|依据|来源|证据|记录|材料)(?:不明|空缺|待查|缺失|不足|不详)|'
+    r'^(?:暂无|无|未|待|空白|略|占位|不适用|待完善|缺|空|null|none|[-—_/…]+)[。！.]*$', re.I)
+
+
+def uncertain(value):
+    compact = re.sub(r'\s+', '', value)
+    return not compact or UNCERTAIN.search(compact) or NOT_FINAL.search(compact)
 
 
 class Invalid(ValueError):
@@ -82,7 +95,7 @@ def collect(files, kind):
                 if tag in META:
                     meta[tag].setdefault(value, []).append(marker)
                 elif tag == '附件':
-                    if not value or UNCERTAIN.search(value) or re.search(r'[/\\]|https?:|^\.', value, re.I):
+                    if uncertain(value) or re.search(r'[/\\]|https?:|^\.', value, re.I):
                         issues.append(f'{marker} 附件待核，仅填写确认的附件题名。')
                     else:
                         attachments[value] = marker
@@ -104,7 +117,7 @@ def review(kind, meta, records, attachments, issues):
             issues.append(tag+'冲突，核对各来源版本后只保留一个已确认值。')
             continue
         val = next(iter(options), '')
-        if not val or UNCERTAIN.search(val) or (tag == '成文日期' and not exact_date(val)):
+        if uncertain(val) or (tag == '成文日期' and not exact_date(val)):
             issues.append(tag+'待核，请补充已确认内容。')
         elif tag == '标题' and not val.endswith(kind):
             issues.append('标题与文种不符，请确认行文目的。')
@@ -129,14 +142,14 @@ def review(kind, meta, records, attachments, issues):
             issues.append(ref+'请补齐编号、事项、责任人、期限、反馈、原文出处六列。')
             continue
         _, matter, owner, due, response, evidence = fields
-        if not matter or not evidence or UNCERTAIN.search(evidence) or UNCERTAIN.search(matter):
+        if uncertain(evidence) or uncertain(matter):
             issues.append(ref+'事项或依据待核，否定、拟议和未确认内容请回原文复核。')
             continue
         if kind == '报告' and re.search('请示|请批准|请批示|请求|请审议|请予|请核准', matter):
             issues.append(ref+'报告夹带请示，请拆分。')
             continue
         if kind == '通知':
-            if any(not s or UNCERTAIN.search(s) for s in (owner, due, response)) or not exact_date(due):
+            if any(map(uncertain, (owner, due, response))) or not exact_date(due):
                 issues.append(ref+'请确认责任人、期限和反馈方式。')
                 continue
             if due < chosen.get('成文日期', ''):

@@ -106,6 +106,26 @@ class Official(unittest.TestCase):
         self.assertIn('模拟试验组最迟于2027年1月5日', text)
         self.assertIn('模拟试验纪要', text)
 
+    def test_unapproved_or_placeholder(self):
+        lines = [META, '标题：关于试验的通知']
+        for i, value in enumerate(('未得到批准', '审批中', '不通过', '需审批后执行', '待审批', '未被批准',
+                                   '未予批准', '先报批后执行', '经批准后执行', '批准后方可启动', '审批未通过',
+                                   '不 同 意', '如获批准再行通知', '须履行审批程序后执行', '等待审批结果')):
+            lines.append('决定：'+ITEM.replace('A01', 'N'+str(i)).replace('核对试验记录', value))
+            lines.append('决定：'+ITEM.replace('A01', 'R'+str(i)).replace('交秘书处', value))
+        for i, value in enumerate(('未填写', '未填', '未标注', '暂未明确', '待录入', '无出处', '未注明',
+                                   '未登记', '未附', '来源不明', '未 填 写', '暂无材料', '—', 'TBD')):
+            lines.append('决定：'+ITEM.replace('A01', 'E'+str(i)).replace('纪要第5段', value))
+        self.source.write_text('\n'.join(lines), encoding='utf8')
+        text, check = self.draft(self.source.name)
+        self.assertNotIn('最迟于', text)
+        self.assertIn('无可直接采用', check)
+        self.assertIn('未填写', check)
+        self.source.write_text(META+'标题：关于模拟试验的通知\n决定：'+
+                               ITEM.replace('核对试验记录', '已批准开展模拟试验'), encoding='utf8')
+        text, _ = self.draft(self.source.name, dest='确认')
+        self.assertIn('已批准开展模拟试验', text)
+
     def test_reject(self):
         self.source.write_text(META, encoding='utf8')
         (self.work.parent/'外部.txt').write_text(META, encoding='utf8')
