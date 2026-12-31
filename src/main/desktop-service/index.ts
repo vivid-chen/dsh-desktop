@@ -152,9 +152,11 @@ export function initializeDesktopService(options: { getExitContext?: () => GpuEx
   const enableUpdates = adapter?.officialUpdates === true
   const enableDiagnostics = adapter?.officialDiagnostics === true
   if (!app.isPackaged || (!enableUpdates && !enableDiagnostics) || updateServiceFailure) return
+  // A feed-only installation needs neither the policy client nor its state directory.
+  if (!enableDiagnostics) return initializeDesktopUpdateService()
   try {
     if (!service) service = openDesktopService()
-    if (!enableDiagnostics || desktopDiagnostics || !service) return
+    if (desktopDiagnostics || !service) return
     void app.whenReady().then(async () => {
       gpuInfo = graphicsSnapshot(await app.getGPUInfo('basic'))
     }).catch(error => console.warn('[desktop-service] GPU metadata unavailable', error instanceof Error ? error.name : 'unknown'))

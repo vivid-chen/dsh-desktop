@@ -51,7 +51,8 @@ it('U10 checks an older installation, persists opt-out, downloads only on reques
     appUpdateConfigPath, whenReady: async () => {}, relaunch: quit, quit, onQuit: () => {}
   })
   const handlers = new Map<string, (...args: unknown[]) => unknown>()
-  const invoke = (key: string, ...args: unknown[]) => handlers.get('updates:' + key)?.('main', ...args)
+  const sender = { isDestroyed: () => false, once: vi.fn() } as unknown as Electron.WebContents
+  const invoke = (key: string, ...args: unknown[]) => handlers.get('updates:' + key)?.({ sender }, ...args)
   const openPath = vi.fn().mockResolvedValue('')
   const showItemInFolder = vi.fn()
   vi.doMock('electron-updater', () => ({ default: { autoUpdater } }))
@@ -69,7 +70,11 @@ it('U10 checks an older installation, persists opt-out, downloads only on reques
     const manager = await import('../../src/main/update/update-manager')
     stop = manager.stopUpdateManager
     const idle = vi.fn().mockResolvedValue(true)
-    manager.registerUpdateHandlers({ assertMain: event => { if (String(event) !== 'main') throw new Error('untrusted') } })
+    manager.registerUpdateHandlers({ assertMain: event => { if (event.sender !== sender) throw new Error('untrusted') } })
+    manager.trustUpdateContents(sender)
+    for (const key of ['status', 'downloaded-path', 'open-folder']) {
+      expect(() => handlers.get('updates:' + key)?.({ sender: { ...sender } })).toThrow('unowned renderer')
+    }
     manager.startUpdateManager({ prepareToInstall: quit, canOpenInstaller: idle })
     expect(await invoke('auto-check')).toBe(true)
     expect(() => handlers.get('updates:auto-check')?.('guest', false)).toThrow()

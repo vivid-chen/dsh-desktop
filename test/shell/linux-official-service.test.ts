@@ -9,6 +9,7 @@ const native = vi.hoisted(() => ({
 vi.mock('electron', () => ({
   app: {
     isPackaged: true,
+    getAppPath: () => process.cwd(),
     getPath: native.getPath,
     getVersion: () => '0.14.1',
     getLocale: () => 'en-US',

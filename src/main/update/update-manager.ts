@@ -2,11 +2,10 @@ import type { DesktopLocale } from '../../shared/desktop-locale'
 import { encodePopupNotesMetadata } from '../../shared/update-release-notes'
 import { join } from 'node:path'
 import { automaticChecks, validDeb } from './linux-update'
-import type { IpcMainInvokeEvent } from 'electron'
 import { ApplicationRollback, type ApplicationRollbackStatus } from './application-rollback'
 import { checkDesktopUpdate } from '../desktop-service'
 import { isPrereleaseVersion, isVersion } from '../desktop-service/service'
-import { app, BrowserWindow, ipcMain, net, powerMonitor, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, net, powerMonitor, shell, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { readPackageUpdateConfig } from './package-update-config'
 import { stableFeedUrl, type DesktopUpdateConfig } from './update-config'
 import electronUpdater from 'electron-updater'
@@ -63,7 +62,12 @@ let lastCheckedAt = 0
 let installing = false
 let downloading = false
 let started = false
+let checkReady = false
+let updaterConfigured = false
+let automaticChecksStarted = false
 let handlersRegistered = false
+const trustedUpdateContents = new Set<WebContents>()
+const updateStatusWatchers = new Set<WebContents>()
 let updateLocale: (() => DesktopLocale) | undefined
 let skippedVersion: string | undefined
 let skipLoaded = false
@@ -138,7 +142,36 @@ export async function rollbackApplication(): Promise<UpdateStatus> {
 }
 
 export function getUpdateStatus(): UpdateStatus {
-  return { ...status, locale: updateLocale?.() }
+  return { ...status, locale: updateLocale?.(), installReady: isUpdateInstallReady() }
+}
+
+export function isUpdateCheckReady(): boolean {
+  return checkReady
+}
+
+export function isUpdateInstallReady(): boolean {
+  return prepareToInstall !== undefined && installFailed !== undefined
+}
+
+export function trustUpdateContents(contents: WebContents): () => void {
+  trustedUpdateContents.add(contents)
+  const forget = (): void => { trustedUpdateContents.delete(contents) }
+  contents.once('destroyed', forget)
+  return forget
+}
+
+export function watchUpdateStatus(contents: WebContents): () => void {
+  updateStatusWatchers.add(contents)
+  const forget = (): void => { updateStatusWatchers.delete(contents) }
+  contents.once('destroyed', forget)
+  return forget
+}
+
+function assertUpdateSender(event: IpcMainInvokeEvent | undefined): void {
+  const sender = event?.sender
+  if (sender === undefined || sender.isDestroyed() || !trustedUpdateContents.has(sender)) {
+    throw new Error('dsh desktop: rejected update IPC from an unowned renderer')
+  }
 }
 
 async function openLinuxInstaller() {
@@ -183,20 +216,42 @@ export function registerUpdateHandlers(options: {
       return openLinuxInstaller()
     })
   }
-  ipcMain.handle('updates:status', () => getUpdateStatus())
-  ipcMain.handle('updates:check', () => checkForUpdates(true))
-  ipcMain.handle('updates:install', () => installDownloadedUpdate())
-  ipcMain.handle('updates:downloaded-path', () =>
-    process.platform === 'linux' && status.phase === 'downloaded' ? downloadedFilePath : undefined)
-  ipcMain.handle('updates:open-folder', () => {
+  ipcMain.handle('updates:downloaded-path', event => {
+    assertUpdateSender(event)
+    return process.platform === 'linux' && status.phase === 'downloaded' ? downloadedFilePath : undefined
+  })
+  ipcMain.handle('updates:open-folder', event => {
+    assertUpdateSender(event)
     if (process.platform === 'linux' && downloadedFilePath) shell.showItemInFolder(downloadedFilePath)
   })
-  ipcMain.handle('updates:skip', (_event, version: unknown) => skipUpdate(version))
-  ipcMain.handle('updates:download', () => downloadAvailableUpdate())
-  ipcMain.handle('updates:list-versions', () => fetchDesktopReleases())
-  ipcMain.handle('updates:install-version', (_event, version: unknown) =>
-    installSpecificVersion(version)
-  )
+  ipcMain.handle('updates:status', event => {
+    assertUpdateSender(event)
+    return getUpdateStatus()
+  })
+  ipcMain.handle('updates:check', event => {
+    assertUpdateSender(event)
+    return checkForUpdates(true)
+  })
+  ipcMain.handle('updates:install', event => {
+    assertUpdateSender(event)
+    return installDownloadedUpdate()
+  })
+  ipcMain.handle('updates:skip', (event, version: unknown) => {
+    assertUpdateSender(event)
+    return skipUpdate(version)
+  })
+  ipcMain.handle('updates:download', event => {
+    assertUpdateSender(event)
+    return downloadAvailableUpdate()
+  })
+  ipcMain.handle('updates:list-versions', event => {
+    assertUpdateSender(event)
+    return fetchDesktopReleases()
+  })
+  ipcMain.handle('updates:install-version', (event, version: unknown) => {
+    assertUpdateSender(event)
+    return installSpecificVersion(version)
+  })
 }
 
 function skipFile(): string {
@@ -227,21 +282,23 @@ export function skipUpdate(version: unknown): UpdateStatus {
   return getUpdateStatus()
 }
 
-export function startUpdateManager(options: {
+export function registerUpdateInstallLifecycle(options: {
   prepareToInstall: () => Promise<void>
   installFailed?: () => Promise<void>
   canOpenInstaller?: () => Promise<boolean>
-  canCheckAutomatically?: () => boolean
   rollbackCompatibility?: (targetVersion: string) => Promise<{ compatible: boolean; reason?: string }>
 }): void {
-  prepareToInstall = options.prepareToInstall
-  installFailed = options.installFailed
-  canCheckAutomatically = options.canCheckAutomatically
   canOpenInstaller = options.canOpenInstaller
-  rollbackCompatibility = options.rollbackCompatibility
-  if (started) return
-  started = true
+  prepareToInstall = options.prepareToInstall
+  installFailed = options.installFailed ?? (async () => {})
+  rollbackCompatibility = options.rollbackCompatibility ?? rollbackCompatibility
+  broadcastUpdateStatus()
+}
 
+/** Configure updater events so a manual check can finish before Host is ready. */
+export function initializeUpdateManager(): void {
+  if (checkReady) return
+  checkReady = true
   if (!supportsUpdates()) {
     transition({
       type: 'unsupported',
@@ -249,14 +306,35 @@ export function startUpdateManager(options: {
     })
     return
   }
-
   configureUpdater()
+}
+
+export function startAutomaticUpdateChecks(nextCanCheckAutomatically?: () => boolean): void {
+  if (nextCanCheckAutomatically) canCheckAutomatically = nextCanCheckAutomatically
+  if (automaticChecksStarted) return
+  automaticChecksStarted = true
+  initializeUpdateManager()
+  if (!supportsUpdates()) return
   startupTimer = setTimeout(
     () => void checkForUpdates(false, 'startup'),
     UPDATE_STARTUP_DELAY_MS + Math.random() * UPDATE_STARTUP_JITTER_MS
   )
   intervalTimer = setInterval(() => void checkForUpdates(), UPDATE_CHECK_INTERVAL_MS)
   powerMonitor.on('resume', checkAfterResume)
+}
+
+export function startUpdateManager(options: {
+  prepareToInstall: () => Promise<void>
+  installFailed?: () => Promise<void>
+  canOpenInstaller?: () => Promise<boolean>
+  canCheckAutomatically?: () => boolean
+  rollbackCompatibility?: (targetVersion: string) => Promise<{ compatible: boolean; reason?: string }>
+}): void {
+  registerUpdateInstallLifecycle(options)
+  canCheckAutomatically = options.canCheckAutomatically
+  if (started) return
+  started = true
+  initializeUpdateManager()
 }
 
 export async function checkForUpdates(manual = false, source: UpdateStatus['source'] = manual ? 'manual' : 'runtime'): Promise<UpdateStatus> {
@@ -456,6 +534,8 @@ async function installDownloadedUpdateOwned(owner?: symbol): Promise<boolean> {
     transition({ type: 'error', message: 'downloaded-version-mismatch' }, true)
     return false
   }
+  // Refuse before any install side effect: journal, runtime stop, or quit.
+  if (!isUpdateInstallReady() || !prepareToInstall) return false
   installing = true
   let prepareStarted = false
 
@@ -464,7 +544,6 @@ async function installDownloadedUpdateOwned(owner?: symbol): Promise<boolean> {
     // installer state is not proof that the replacement application launched.
     if (rollbackTarget) await applicationRollback().markInstalling()
     else await applicationRollback().recordUpgrade(version)
-    if (!prepareToInstall) throw new Error('updater-not-initialized')
     prepareStarted = true
     await prepareToInstall()
     if (status.phase !== 'downloaded' || status.availableVersion !== version) {
@@ -491,10 +570,12 @@ export function stopUpdateManager(): void {
   if (intervalTimer) clearInterval(intervalTimer)
   startupTimer = undefined
   intervalTimer = undefined
-  if (started && app.isReady()) powerMonitor.removeListener('resume', checkAfterResume)
+  if (automaticChecksStarted && app.isReady()) powerMonitor.removeListener('resume', checkAfterResume)
 }
 
 function configureUpdater(): void {
+  if (updaterConfigured) return
+  updaterConfigured = true
   setUpdateHttpExecutor(autoUpdater, new UpdateHttpExecutor(undefined, (authInfo, callback) => {
     autoUpdater.emit('login', authInfo, callback)
   }))
@@ -561,9 +642,21 @@ function transition(event: UpdateStateEvent, manualOverride?: boolean): void {
   if (pendingDowngrade && event.type !== 'reset') status.downgrade = true
 
   console.info('[updater] status', status.phase, status.percent ?? '')
+  broadcastUpdateStatus()
+}
+
+function broadcastUpdateStatus(): void {
+  const payload = getUpdateStatus()
   for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send('updates:status-changed', getUpdateStatus())
+    if (!window.isDestroyed()) window.webContents.send('updates:status-changed', payload)
   }
+  for (const contents of updateStatusWatchers) {
+    if (!contents.isDestroyed()) contents.send('updates:status-changed', payload)
+  }
+}
+
+export function publishUpdateStatus(contents: WebContents): void {
+  if (!contents.isDestroyed()) contents.send('updates:status-changed', getUpdateStatus())
 }
 
 function checkAfterResume(): void {
