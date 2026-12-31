@@ -49,6 +49,16 @@ it('L01 exposes two labeled user and model entries alongside all seven builtins 
   expect(await ctx.skills.list()).toHaveLength(7)
 })
 
+it('S25 offers both writing skills only with trusted readers', async () => {
+  for (const file of ['sources.py', 'evidence.py']) await fixture('enterprise-literature', file)
+  const cases = [['enterprise-tech-report', 'tech.py'], ['enterprise-ip', 'ip.py']]
+  for (const [name, script] of cases) await fixture(name, script)
+  registerEnterpriseSkills(ctx, root)
+  for (const [name] of cases) expect((await ctx.skills.get(name)).description).toContain('可以说')
+  await rm(join(root, 'enterprise-literature/scripts/sources.py'))
+  for (const [name] of cases) expect(await ctx.skills.get(name)).toBeUndefined()
+})
+
 it('S20R only offers project acceptance checks with the trusted ledger and source reader', async () => {
   const name = 'enterprise-secretary'
   for (const file of ['sources.py', 'evidence.py']) await fixture('enterprise-literature', file)

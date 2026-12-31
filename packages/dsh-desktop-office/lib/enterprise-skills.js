@@ -30,6 +30,14 @@ const audit = {
   script: 'audit.py', requires: [literature]
 }
 const definitions = [consolidate, report, {
+  name: 'enterprise-tech-report', displayName: '科技报告生成助手',
+  description: '按单位格式生成研究报告、自测试报告、软件需求设计文档或使用手册，列出证据、缺图和待核项。可以说“用现有测试记录写一份科技报告，缺图的位置先留着。”',
+  script: 'tech.py', requires: [literature]
+}, {
+  name: 'enterprise-ip', displayName: '软件著作权材料与专利技术交底',
+  description: '整理软著说明书、核对软件版本，或起草专利技术交底书，分辨设想与已验证效果。可以说“核对这个版本的软著材料，列出还缺哪些证据。”',
+  script: 'ip.py', requires: [literature]
+}, {
   name: 'enterprise-secretary', displayName: '科研秘书 · 任务书、里程碑验收与会议督办',
   description: '核对验收缺件、版本、签审、节点期限，或从会议纪要接续上期行动项，生成可回填 Excel。可以说“对照任务书列出还缺什么，告诉我下一步找谁。”',
   script: 'secretary.py', extraScripts: ['ledger.py'], requires: [literature]
