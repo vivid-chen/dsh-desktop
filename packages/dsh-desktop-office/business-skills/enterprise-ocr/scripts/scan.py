@@ -5,6 +5,7 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import sys
 import sysconfig
@@ -105,6 +106,30 @@ def recognize(image, session, vocab):
     return '\n'.join(lines)
 
 
+RISKS = [
+    ('金额（核币种、小数点和正负号）', r'金额|费用|价税|合计|元|圆|[¥￥$€£]|\b(?:CNY|RMB|USD|EUR)\b|\d[.．]\d'),
+    ('日期（核起止与年月日）', r'日期|期限|\d\s*[年月日]|\d{1,4}[-./]\d{1,2}[-./]\d{1,4}|(?:19|20)\d{6}'),
+    ('编号（核前导零、字母和数字）', r'编号|票号|号码|文号|序号|号\b|\bNo[. ]|[a-z][-_]?\d|\d{5}'),
+    ('否定词（核是否漏字或反义）', r'不|无|未|非|否|勿|禁|严禁|拒绝|撤销|\b(?:no|not|never|without|cannot)\b'),
+]
+
+
+def page_risks(page, content):
+    # Line numbers refer to the first-pass TXT, not coordinates in the original image.
+    lines = [f'第{page}页 · 待核']
+    if not content.strip():
+        return lines + ['未识别出文字，请对照原件补录或重新识别。']
+    for n, line in enumerate(content.splitlines(), 1):
+        hits = [label for label, pattern in RISKS if re.search(pattern, line, re.I)]
+        if not hits and re.search(r'\d', line):
+            hits.append('数字（核数值和单位）')
+        if hits:
+            lines.append(f"第{n}行 · " + '、'.join(hits))
+    if len(lines) == 1:
+        lines.append('未命中常见疑点，仍需逐行核对漏识、断行和语义。')
+    return lines
+
+
 def digest(obj):
     return sha256(json.dumps(obj, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
@@ -198,8 +223,11 @@ def main():
         ns = numbers(a.pages, total)
         session, vocab = engine()
         pages = []
+        risks = ['逐页风险清单 · 待核，不能作为依据',
+                 '按原件物理页和初次识别 TXT 行号定位。规则可能漏报，请对照原图逐行核实并确认全部选定页。']
         for n in ns:
             content = recognize(render(n), session, vocab)
+            risks.extend(['', *page_risks(n, content)])
             files[f'第{n}页.txt'] = content
             pages.append(dict(page=n, confirmed=False))
             if not content:
@@ -207,6 +235,7 @@ def main():
         doc = dict(version=1, source=Path(a.path).as_posix(), sha256=sha256(data).hexdigest(),
                    total=total, reviewed=False, pages=pages)
         target = '待核.ocr.json'
+        files['逐页风险清单.txt'] = '\n'.join(risks) + '\n'
     check(sha256(read(doc['source'])).hexdigest() == doc['sha256'], '原件发生变化，请重新校对。')
     doc['digest'] = digest(doc)
     files[target] = json.dumps(doc, ensure_ascii=False, indent=2)
@@ -223,7 +252,7 @@ def main():
             path.unlink(missing_ok=True)
         out.rmdir()
         raise
-    print(f"共 {len(doc['pages'])} 页。", '已保存核对稿。' if doc['reviewed'] else '请逐页对照原图校对文字。')
+    print(f"共 {len(doc['pages'])} 页。", '已保存核对稿。' if doc['reviewed'] else '请查看逐页风险清单，对照原图校对文字。')
 
 
 if __name__ == '__main__':

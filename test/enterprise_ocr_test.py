@@ -41,8 +41,23 @@ class Scan(unittest.TestCase):
         with patch.object(sys, 'argv', [str(SCRIPT), *map(str, args)]), patch('socket.socket.connect', side_effect=AssertionError):
             self.api['main']()
 
+    def test_risks_by_physical_page(self):
+        lines = ['编号 A0123\n金额 ￥12.50 元\n2026年12月1日 未批准', '']
+        with patch.dict(self.api['main'].__globals__, engine=lambda: (None, None), recognize=lambda *_: lines.pop(0)):
+            self.invoke('扫描.pdf', '--pages', '1,2', '--out-dir', '校对')
+        risks = Path('校对/逐页风险清单.txt').read_text(encoding='utf8')
+        for marker in ['待核', '第1页', '第1行', '编号', '第2行', '金额', '第3行', '日期', '否定词', '第2页', '未识别', '补录']:
+            self.assertIn(marker, risks)
+        self.assertNotIn('A0123', risks)
+        self.assertNotIn('12.50', risks)
+        with self.assertRaises(ValueError):
+            self.read(str(DRAFT))
+
     def test_real_page(self):
         self.invoke('扫描.pdf', '--pages', 2, '--out-dir', '校对')
+        risks = Path('校对/逐页风险清单.txt').read_text(encoding='utf8')
+        self.assertIn('第2页', risks)
+        self.assertNotIn('第1页', risks)
         with self.assertRaises(ValueError):
             self.read(str(DRAFT))
         line = Path('校对/第2页.txt')

@@ -35,6 +35,14 @@ const secretary = {
   script: 'secretary.py', extraScripts: ['ledger.py'], requires: [literature]
 }
 const definitions = [consolidate, report, {
+  name: 'enterprise-templates', displayName: '单位模板中心',
+  description: '按用途查单位模板目录、所需材料与目标技能，核对适用范围、版本和发布依据。可以说“要发通知，查一下可用模板和版本冲突。”',
+  script: 'templates.py', requires: [secretary]
+}, {
+  name: 'enterprise-finance', displayName: '报销与合同核对',
+  description: '整理报销或合同台账，核对缺件、重复票号、金额、主体、期限和付款差异。可以说“帮我查这份报销表的重复票号和金额差异。”',
+  script: 'finance.py', requires: [secretary]
+}, {
   name: 'enterprise-archive', displayName: '档案归档材料与跨文档一致性检查',
   description: '生成归档说明与缺件清单，或跨文档核对项目、软件版本、日期及指标出处。可以说“核对这些报告与清单，列出归档前还要补的材料。”',
   script: 'archive.py', requires: [secretary]
@@ -60,7 +68,7 @@ const definitions = [consolidate, report, {
   script: 'paper.py', requires: [literature, experiment]
 }, {
   name: 'enterprise-ocr', displayName: '离线 OCR 校对',
-  description: '识别本地中英文扫描 PDF 或图片，逐页对照校正，确认后供论文阅读和引用。可以说“识别这份扫描件的第 2 页，留给我逐行校对。”',
+  description: '离线识别扫描 PDF 或图片，出逐页风险清单，核对金额、日期、编号和否定词，确认后用于文献、财务或归档。可以说“识别这份扫描件的第 2 页，留给我逐行校对。”',
   script: 'scan.py', requires: [literature]
 }, audit, {
   name: 'enterprise-project', displayName: '科研项目工作台 · 参考文献与汇报 PPT',

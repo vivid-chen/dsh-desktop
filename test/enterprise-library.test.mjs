@@ -49,6 +49,19 @@ it('L01 exposes two labeled user and model entries alongside all seven builtins 
   expect(await ctx.skills.list()).toHaveLength(7)
 })
 
+it('S31 lists template and finance workflows with ledger and retains OCR independently', async () => {
+  for (const file of ['sources.py', 'evidence.py']) await fixture('enterprise-literature', file)
+  for (const file of ['secretary.py', 'ledger.py']) await fixture('enterprise-secretary', file)
+  for (const name of ['templates', 'finance']) await fixture('enterprise-' + name, name + '.py')
+  await fixture('enterprise-ocr', 'scan.py')
+  registerEnterpriseSkills(ctx, root)
+  expect((await ctx.skills.get('enterprise-templates')).description).toContain('单位模板')
+  expect((await ctx.skills.get('enterprise-finance')).description).toContain('报销')
+  await rm(join(root, 'enterprise-secretary/scripts/ledger.py'))
+  for (const name of ['enterprise-templates', 'enterprise-finance']) expect(await ctx.skills.get(name)).toBeUndefined()
+  expect((await ctx.skills.get('enterprise-ocr')).description).toContain('风险清单')
+})
+
 it('S28 keeps office drafting and filing independently available with their required readers', async () => {
   for (const file of ['sources.py', 'evidence.py']) await fixture('enterprise-literature', file)
   for (const file of ['secretary.py', 'ledger.py']) await fixture('enterprise-secretary', file)
