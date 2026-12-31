@@ -1,48 +1,49 @@
 import { lstat, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { BUNDLED_SKILL_RANK } from '@deepseek-ai/dsh-skill'
+import { usageHint } from './business-skills.js'
 
 const provider = 'dsh-desktop-office-enterprise'
 const consolidate = {
   name: 'enterprise-consolidate', displayName: '企业多文档汇总',
-  description: '按月份合并部门材料，标记重复、冲突金额与待确认项，保留文件和段落或表格出处。',
+  description: '按月份合并部门材料，标记重复、冲突金额与待确认项，保留文件和段落或表格出处。可以说“把这几份三月材料汇总，标出重复项和金额冲突。”',
   script: 'consolidate.py'
 }
 const report = {
   name: 'enterprise-monthly-report', displayName: '企业月报生成',
-  description: '从多部门材料生成可编辑的 Word 月报和 Excel 待办表，逐项关联来源并列出冲突。',
+  description: '从多部门材料生成可编辑的 Word 月报和 Excel 待办表，逐项关联来源并列出冲突。可以说“用这几份三月材料生成月报和待办表。”',
   script: 'monthly.py', requires: [consolidate]
 }
 const experiment = {
   name: 'enterprise-experiment', displayName: '试验数据分析与绘图',
-  description: '核对 CSV 或 Excel 试验读数、单位与重复编号，按组比较测量值、均值和样本标准差，生成可复算工作簿、图与简报。',
+  description: '核对 CSV 或 Excel 试验读数、单位与重复编号，按组比较测量值、均值和样本标准差，生成可复算工作簿、图与简报。可以说“按工况分析这张位移表，画均值对比图。”',
   script: 'report.py', extraScripts: ['analyze.py']
 }
 const literature = {
   name: 'enterprise-literature', displayName: '论文阅读与文献对比',
-  description: '离线精读本地论文，比较研究方法、样本量、结论与局限，记录原句和出处，回查页段与原件版本。',
+  description: '离线精读本地论文，比较研究方法、样本量、结论与局限，记录原句和出处，回查页段与原件版本。可以说“对比这两篇论文的结论和局限，标出原文页段。”',
   script: 'evidence.py', extraScripts: ['sources.py']
 }
 const audit = {
   name: 'enterprise-audit', displayName: '论文引用核查助手',
-  description: '重读本地原件，检查 Word 稿的引句、编号、页段和证据版本，逐段列出修改建议与待核项。',
+  description: '重读本地原件，检查 Word 稿的引句、编号、页段和证据版本，逐段列出修改建议与待核项。可以说“用这些原件和证据表核查这份论文里的引文。”',
   script: 'audit.py', requires: [literature]
 }
 const definitions = [consolidate, report, {
   name: 'enterprise-code-review', displayName: '代码审查助手',
-  description: '只读审查当前 Git 改动、暂存内容或相对指定基线的变更，定位跨仓字段和空值回归，给出行号及验证建议。',
+  description: '只读审查当前 Git 改动、暂存内容或相对指定基线的变更，定位跨仓字段和空值回归，给出行号及验证建议。可以说“检查当前仓库未提交的改动，列出风险和对应行号。”',
   script: 'review.py'
 }, experiment, literature, {
   name: 'enterprise-paper', displayName: '科研论文写作助手',
-  description: '从本地全文核验引文，按研究问题撰写 Word 综述或试验论文，关联原始测量数据、分组图和计算表。',
+  description: '从本地全文核验引文，按研究问题撰写 Word 综述或试验论文，关联原始测量数据、分组图和计算表。可以说“用刚才核过的文献和试验表写一篇论文初稿。”',
   script: 'paper.py', requires: [literature, experiment]
 }, {
   name: 'enterprise-ocr', displayName: '离线 OCR 校对',
-  description: '识别本地中英文扫描 PDF 或图片，逐页对照校正，确认后供论文阅读和引用。',
+  description: '识别本地中英文扫描 PDF 或图片，逐页对照校正，确认后供论文阅读和引用。可以说“识别这份扫描件的第 2 页，留给我逐行校对。”',
   script: 'scan.py', requires: [literature]
 }, audit, {
   name: 'enterprise-project', displayName: '科研项目工作台 · 参考文献与汇报 PPT',
-  description: '回查本地证据、试验原表和论文，整理项目待办、期刊题录、Word 参考文献与科研汇报 PPT。',
+  description: '回查本地证据、试验原表和论文，整理项目待办、期刊题录、Word 参考文献与科研汇报 PPT。可以说“用已有证据整理项目，生成参考文献和汇报 PPT。”',
   script: 'project.py', extraScripts: ['slides.py'], requires: [audit, experiment]
 }]
 
@@ -97,7 +98,8 @@ export function registerEnterpriseSkills(ctx, root) {
       try {
         const body = await readFile(entry.locator, { encoding: 'utf8', signal })
         const content = body.replace(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/u, '').trim()
-        if (content) return { ...entry, content }
+        // Insert guidance at the Markdown title; opaque plain text is returned verbatim.
+        if (content) return { ...entry, content: content.replace(/^# .+/, title => title + '\n\n' + usageHint + entry.description) }
       } catch {
         signal?.throwIfAborted()
       }

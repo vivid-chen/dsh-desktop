@@ -21,6 +21,12 @@ it('L01 M01b D01 E02 loads prepared enterprise skills, checks source parity and 
     const plugin = await host.plugin(office, { resources })
     await plugin.await()
     const entries = await host.skills.list()
+    const enterprise = entries.filter(row => row.name.startsWith('enterprise-'))
+    expect(enterprise).toHaveLength(9)
+    for (const { name, description } of enterprise) {
+      expect(description).toMatch(/可以说“.+”/)
+      expect((await host.skills.get(name)).content).toMatch(/只问用法.*最少材料.*不执行/)
+    }
     expect(new Set(entries.map(row => row.name)).size).toBe(entries.length)
     for (const name of ['gov-doc-writing', 'meeting-recap', 'work-report-writer', 'research-writer',
       'saas-metrics-coach', 'dataset-health-audit', 'data-viz-gen', 'enterprise-consolidate', 'enterprise-monthly-report',
