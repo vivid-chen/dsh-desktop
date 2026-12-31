@@ -35,7 +35,8 @@ def check_rows(rows, purpose, today):
         if purpose and use != purpose:
             continue
         issues = ['缺' + key for key, value in zip(REGISTER, values)
-                  if value in ('', '待核', '待定', '未知', '无', '待补', '待确认')]
+                  if value.upper() in ('', '待核', '待定', '未知', '无', '待补', '待确认', '未填写', '—',
+                                       '无依据', '未提供', '暂无', '无出处', '不详', '/', 'N/A', '待补充')]
         if use not in PURPOSES:
             issues.append('用途与目录不符')
         if use and counts[use] > 1:

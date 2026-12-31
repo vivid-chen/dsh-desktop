@@ -23,7 +23,14 @@ RESULT = '编号 核对结果 差异与缺项 下一步 登记位置 左侧出�
 
 
 def located(value):
-    return value not in UNKNOWN and bool(re.search(r'.+?(?:[0-9一二三四五六七八九十]+\s*[页条段行款]|[页条段行款]\s*[0-9]+)', value))
+    text = re.sub(r'\s+', '', value)
+    if re.search(r'未核|待核|待复核|未复核|未确认|待确认|未经核|待补|未校对|待校对|未逐页', text):
+        return False
+    pos = re.search(r'第?(?:[0-9一二三四五六七八九十]+[页条段行款]|[页条段行款][0-9]+)', text)
+    if not pos:
+        return False
+    title = text[:pos.start()].strip('，,。:：;；（([【')
+    return title.upper() not in UNKNOWN and bool(re.search(r'[a-zA-Z\u3400-\u9fff]', title))
 
 
 def compare(item, pairs, errors, steps, can_subtract):

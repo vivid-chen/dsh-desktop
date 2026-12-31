@@ -88,6 +88,20 @@ class Finance(unittest.TestCase):
         for word in ('主体', '期限', '付款', '金额差异', '合同乙第5页', '台账第10行'):
             self.assertIn(word, str(rows[1]))
 
+    def test_incomplete_or_unconfirmed_locations(self):
+        wb = sample()
+        wb.active.delete_rows(2, 5)
+        for i, label in enumerate(('第2页', '未核扫描件第1页', '票据第1页（待核）', '12页', '待确认第2行')):
+            row = [f'F{i}', f'T{i}', *BILL[2:]]
+            row[5 if i % 2 else 9] = label
+            wb.active.append(row)
+        results = list(self.check(wb).active.values)[1:]
+        self.assertEqual(len(results), 5)
+        for row in results:
+            self.assertEqual(row[1], '待复核')
+            self.assertIn('无法定位', row[2])
+            self.assertFalse(row[-1])
+
     def test_no_inference(self):
         wb = sample()
         ws = wb.active

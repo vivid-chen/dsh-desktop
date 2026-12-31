@@ -72,6 +72,17 @@ class Templates(unittest.TestCase):
         self.assertIn('日期无效', checks[5])
         self.assertIn('缺版本', checks[5])
 
+    def test_missing_basis_placeholders(self):
+        sample('登记.xlsx')
+        book = load_workbook('登记.xlsx')
+        for i, marker in enumerate(('未填写', '—', '无依据'), 2):
+            book.active[f'F{i}'] = marker
+        book.save('占位.xlsx')
+        self.invoke('--register', '占位.xlsx')
+        for row in list(load_workbook(BOOK)['核对结果'].values)[1:4]:
+            self.assertIn('缺发布依据', row[4])
+            self.assertIn('暂停套用', row[5])
+
     def test_reject_formula_and_external_path(self):
         sample('登记.xlsx')
         book = load_workbook('登记.xlsx')
