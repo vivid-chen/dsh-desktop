@@ -81,6 +81,20 @@ it('writes the real Word worker output in a changed session directory', async ()
   expect((await readFile(join(current, 'result.docx'))).length).toBeGreaterThan(0)
   await expect(access(join(f.workspace, 'result.docx'))).rejects.toMatchObject({ code: 'ENOENT' })
 })
+it.runIf(process.platform === 'win32')('fails closed when the ACL lock root is absent or redirected', async () => {
+  const f = await fixture()
+  const scratch = join(f.workspace, 'scratch')
+  try {
+    vi.stubEnv('TMP', scratch)
+    await expect(f.workflow.run('write', f.plan, f.exec)).rejects.toThrow('temporary directory')
+    await mkdir(scratch)
+    await symlink(f.workspace, join(scratch, 'dsh-acl-locks'), 'junction')
+    await expect(f.workflow.run('write', f.plan, f.exec)).rejects.toThrow('temporary directory')
+    await expect(access(join(f.workspace, 'result.docx'))).rejects.toMatchObject({ code: 'ENOENT' })
+  } finally {
+    vi.unstubAllEnvs()
+  }
+})
 it('keeps the Word worker off the Windows confinement command line', () => {
   const script = 'print("段落")\n'
   const argv = docxWorkerArgv('python.exe')

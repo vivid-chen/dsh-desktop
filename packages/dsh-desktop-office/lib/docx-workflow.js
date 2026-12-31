@@ -1,5 +1,5 @@
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { lstat, readFile, realpath } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { workspacePolicy } from './template-tool.js'
@@ -24,10 +24,48 @@ export function docxWorkerPython(resources, platform = process.platform) {
   return join(resources, 'primary-runtime/dependencies/python', platform === 'win32' ? 'pythonw.exe' : 'bin/python3')
 }
 
+const tempError = 'Word template processing requires a local Windows temporary directory'
+
+// GetTempPathW in the ACL launcher falls back to the Windows directory when
+// TMP, TEMP and USERPROFILE are all absent. Keep only one host-provided path.
+function windowsTemp(path, systemRoot) {
+  const dir = path.replaceAll('/', '\\').replace(/\\$/, '')
+  const invalid = part => !part || /[. ]$|[\x00-\x1f<>:"|?*]/.test(part) || /^(con|nul|prn|aux|com\d|lpt\d)(\.|$)/i.test(part)
+  if (!/^[a-z]:\\/i.test(dir) || dir.length > 220 || dir.slice(3).split('\\').some(invalid)
+    || dir.toLowerCase() === systemRoot?.replace(/\\$/, '').toLowerCase()) throw new Error(tempError)
+  return dir
+}
+
+async function checkLockDirectory(dir, systemRoot) {
+  if (!dir) throw new Error(tempError)
+  try {
+    // Windows may supply the user's temp path in short (8.3) form. Allow
+    // aliases, but do not follow junctions into another lock root.
+    for (let part = dir; part !== dirname(part); part = dirname(part)) {
+      if (!(await lstat(part)).isDirectory()) throw new Error(tempError)
+    }
+    windowsTemp(await realpath(dir), systemRoot)
+    const locks = await lstat(join(dir, 'dsh-acl-locks')).catch(error => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (locks && !locks.isDirectory()) throw new Error(tempError)
+  } catch {
+    throw new Error(tempError)
+  }
+}
+
 /** Environment for the confined Word worker. Credentials stay behind. */
 export function docxWorkerEnvironment(runtime = process, script) {
   const env = Object.fromEntries(Object.keys(runtime.env).map(key => [key, undefined]))
-  if (runtime.platform === 'win32') env.SystemRoot = runtime.env.SystemRoot
+  if (runtime.platform === 'win32') {
+    const value = name => {
+      const key = Object.keys(runtime.env).find(key => key.toUpperCase() === name)
+      return key && runtime.env[key]
+    }
+    env.SystemRoot = value('SYSTEMROOT')
+    const temp = value('TMP') || value('TEMP')
+    if (temp) env.TMP = windowsTemp(temp, env.SystemRoot)
+  }
   // Windows wraps this command in the ACL runner at process.execPath. Inside the
   // Electron harness that executable runs the runner only in Node mode.
   if (runtime.versions.electron) env.ELECTRON_RUN_AS_NODE = '1'
@@ -35,6 +73,10 @@ export function docxWorkerEnvironment(runtime = process, script) {
   if (typeof script === 'string') {
     if (script.length > 24000) throw new Error('Word template worker exceeds the Windows environment limit')
     env.DSH_DOCX_LAYOUT_SOURCE = script
+  }
+  if (runtime.platform === 'win32' && Object.entries(env).reduce((size, [key, value]) =>
+    value === undefined ? size : size + key.length + value.length + 2, 1) > 32767) {
+    throw new Error('Word template worker exceeds the Windows environment limit')
   }
   return env
 }
@@ -71,6 +113,7 @@ export function createDocxWorkflow(ctx, library, modes, resources) {
     worker ??= await readFile(fileURLToPath(new URL('./docx-layout.py', import.meta.url)), 'utf8')
     const plan = await ctx.sandbox.confine(docxWorkerArgv(python), policy)
     const env = docxWorkerEnvironment(process, worker)
+    if (process.platform === 'win32') await checkLockDirectory(env.TMP, env.SystemRoot)
     const signal = AbortSignal.any([AbortSignal.timeout(45_000), ...(exec.signal ? [exec.signal] : [])])
     const facts = { templateId: item.id, revision: item.revision, operation: command, path: args.path ?? args.output_path }
     await modes.record(id, 'office-docx-start', facts)
