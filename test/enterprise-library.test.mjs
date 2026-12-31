@@ -49,6 +49,21 @@ it('L01 exposes two labeled user and model entries alongside all seven builtins 
   expect(await ctx.skills.list()).toHaveLength(7)
 })
 
+it('S17 project requires every local input reader and its slide renderer', async () => {
+  for (const file of ['sources.py', 'evidence.py']) await fixture('enterprise-literature', file)
+  for (const file of ['report.py', 'analyze.py']) await fixture('enterprise-experiment', file)
+  for (const file of ['project.py', 'slides.py']) await fixture('enterprise-project', file)
+  const dispose = registerEnterpriseSkills(ctx, root)
+  expect(await ctx.skills.get('enterprise-project')).toBeUndefined()
+  await dispose()
+  await fixture('enterprise-audit', 'audit.py')
+  registerEnterpriseSkills(ctx, root)
+  expect(await ctx.skills.get('enterprise-project')).toMatchObject({ displayName: '科研项目工作台 · 参考文献与汇报 PPT' })
+  await rm(join(root, 'enterprise-project/scripts/slides.py'))
+  expect(await ctx.skills.get('enterprise-project')).toBeUndefined()
+  expect(await ctx.skills.get('enterprise-audit')).toBeTruthy()
+})
+
 it('R05 requires installed evidence resources and leaves ordinary reading available without OCR', async () => {
   for (const file of ['sources.py', 'evidence.py']) await fixture('enterprise-literature', file)
   await fixture('enterprise-ocr', 'scan.py')

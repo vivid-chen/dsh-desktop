@@ -23,6 +23,11 @@ const literature = {
   description: '离线精读本地论文，比较研究方法、样本量、结论与局限，记录原句和出处，回查页段与原件版本。',
   script: 'evidence.py', extraScripts: ['sources.py']
 }
+const audit = {
+  name: 'enterprise-audit', displayName: '论文引用核查助手',
+  description: '重读本地原件，检查 Word 稿的引句、编号、页段和证据版本，逐段列出修改建议与待核项。',
+  script: 'audit.py', requires: [literature]
+}
 const definitions = [consolidate, report, {
   name: 'enterprise-code-review', displayName: '代码审查助手',
   description: '只读审查当前 Git 改动、暂存内容或相对指定基线的变更，定位跨仓字段和空值回归，给出行号及验证建议。',
@@ -35,10 +40,10 @@ const definitions = [consolidate, report, {
   name: 'enterprise-ocr', displayName: '离线 OCR 校对',
   description: '识别本地中英文扫描 PDF 或图片，逐页对照校正，确认后供论文阅读和引用。',
   script: 'scan.py', requires: [literature]
-}, {
-  name: 'enterprise-audit', displayName: '论文引用核查助手',
-  description: '重读本地原件，检查 Word 稿的引句、编号、页段和证据版本，逐段列出修改建议与待核项。',
-  script: 'audit.py', requires: [literature]
+}, audit, {
+  name: 'enterprise-project', displayName: '科研项目工作台 · 参考文献与汇报 PPT',
+  description: '回查本地证据、试验原表和论文，整理项目待办、期刊题录、Word 参考文献与科研汇报 PPT。',
+  script: 'project.py', extraScripts: ['slides.py'], requires: [audit, experiment]
 }]
 
 // Only the fixed installation payload is executable. Never discover skills from workspace entries.
